@@ -168,12 +168,20 @@
 }
 
 .evidence-bulk-dropzone.dragging,
-.pdfimp-upload-box.dragging {
+.pdfimp-upload-box.dragging,
+.kml-image-upload-box.dragging,
+.xdoc-dropzone.dragging,
+.compressor-add-box.dragging,
+.sign-dropzone.dragging {
   box-shadow: 0 0 0 4px rgba(227, 6, 19, 0.14);
+  border-color: #e30613;
 }
 
 .evidence-bulk-dropzone.dragging .evidence-bulk-icon,
-.pdfimp-upload-box.dragging .evidence-upload-icon {
+.pdfimp-upload-box.dragging .evidence-upload-icon,
+.kml-image-upload-box.dragging .evidence-upload-icon,
+.xdoc-dropzone.dragging .xdoc-dropzone-icon,
+.compressor-add-box.dragging .evidence-upload-icon {
   transform: translateY(-4px) scale(1.1);
 }
 

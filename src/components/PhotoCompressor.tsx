@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import JSZip from 'jszip';
 import { compressImage, formatBytes, MAX_ORIGINAL_MB } from '../utils/imageCompress';
+import { useFileDrop } from '../utils/useFileDrop';
 import '../assets/style_Kompres.css';
 
 interface PhotoCompressorProps {
@@ -82,6 +83,8 @@ export default function PhotoCompressor({ initialFiles = NO_FILES, onUse }: Phot
       })),
     ]);
   };
+
+  const compressorDrop = useFileDrop((files) => handleAddFiles(files));
 
   const handleRemove = (id: string) => {
     setItems((prev) => prev.filter((it) => it.id !== id));
@@ -177,10 +180,16 @@ export default function PhotoCompressor({ initialFiles = NO_FILES, onUse }: Phot
         </p>
       )}
 
-      <label htmlFor="compressor-file-input" className="evidence-upload-box compressor-add-box">
+      <label
+        htmlFor="compressor-file-input"
+        className={`evidence-upload-box compressor-add-box${compressorDrop.isDragging ? ' dragging' : ''}`}
+        {...compressorDrop.dropProps}
+      >
         <span className="evidence-upload-icon">⬆</span>
         <span className="evidence-upload-text">
-          {standalone && items.length === 0 ? 'Klik untuk memilih foto yang akan dikompres' : 'Tambah foto lain untuk dikompres'}
+          {standalone && items.length === 0
+            ? 'Seret & lepas foto ke sini, atau klik untuk memilih'
+            : 'Seret & lepas foto atau klik untuk tambah foto lain'}
         </span>
       </label>
       <input

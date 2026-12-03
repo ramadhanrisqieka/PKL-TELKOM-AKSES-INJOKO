@@ -7,6 +7,7 @@
  *   secara utuh (termasuk ukuran A3 Landscape & ketajaman vektornya).
  */
 import { useSyncExternalStore } from 'react';
+import { del, get, keys, set } from 'idb-keyval';
 import html2canvas from 'html2canvas';
 import { PDFDocument } from 'pdf-lib';
 import { findOriginal, installOriginalsTracker, whenTrackerIdle } from './originalsTracker';
@@ -62,11 +63,84 @@ const bundles = new Map<string, Map<string, BundleEntry>>();
 const fileLabels = new Map<string, string>();
 const bundleNames = new Map<string, string>();
 const listeners = new Set<() => void>();
+const dirtyBuilders = new Set<string>();
+const nameTimers = new Map<string, ReturnType<typeof setTimeout>>();
 let version = 0;
+
+const BUNDLE_DB_PREFIX = 'draft:bundle:';
+const BUNDLE_DRAFT_VERSION = 1;
+
+interface StoredBundleDraft {
+  version: number;
+  updatedAt: number;
+  entries: [string, BundleEntry][];
+  fileLabel?: string;
+  bundleName?: string;
+}
 
 function emit() {
   version++;
   listeners.forEach((l) => l());
+}
+
+function persistBundle(builderId: string) {
+  const m = bundles.get(builderId);
+  const fileLabel = fileLabels.get(builderId);
+  const bundleName = bundleNames.get(builderId);
+  if ((!m || m.size === 0) && !fileLabel && !bundleName) {
+    del(`${BUNDLE_DB_PREFIX}${builderId}`).catch((err) => {
+      console.warn(`[pdfBundle] Gagal menghapus draft bundle ${builderId}:`, err);
+    });
+    return;
+  }
+  const payload: StoredBundleDraft = {
+    version: BUNDLE_DRAFT_VERSION,
+    updatedAt: Date.now(),
+    entries: m ? Array.from(m.entries()) : [],
+    fileLabel,
+    bundleName,
+  };
+  set(`${BUNDLE_DB_PREFIX}${builderId}`, payload).catch((err) => {
+    console.warn(`[pdfBundle] Gagal menyimpan draft bundle ${builderId}:`, err);
+  });
+}
+
+async function hydrateBundles() {
+  try {
+    const allKeys = await keys();
+    const bundleKeys = allKeys.filter(
+      (k): k is string => typeof k === 'string' && k.startsWith(BUNDLE_DB_PREFIX)
+    );
+    let changed = false;
+    await Promise.all(
+      bundleKeys.map(async (fullKey) => {
+        const builderId = fullKey.slice(BUNDLE_DB_PREFIX.length);
+        if (!builderId || dirtyBuilders.has(builderId)) return;
+        const raw = await get<StoredBundleDraft>(fullKey);
+        if (dirtyBuilders.has(builderId)) return;
+        if (!raw || typeof raw !== 'object' || raw.version !== BUNDLE_DRAFT_VERSION) return;
+        if (Array.isArray(raw.entries) && raw.entries.length > 0) {
+          bundles.set(builderId, new Map(raw.entries));
+          changed = true;
+        }
+        if (raw.fileLabel) {
+          fileLabels.set(builderId, raw.fileLabel);
+          changed = true;
+        }
+        if (raw.bundleName) {
+          bundleNames.set(builderId, raw.bundleName);
+          changed = true;
+        }
+      })
+    );
+    if (changed) emit();
+  } catch (err) {
+    console.warn('[pdfBundle] Gagal memuat draft bundle dari IndexedDB:', err);
+  }
+}
+
+if (typeof window !== 'undefined') {
+  void hydrateBundles();
 }
 function subscribe(l: () => void) {
   listeners.add(l);
@@ -90,14 +164,25 @@ export function getSectionPageCount(builderId: string, mode: string): number {
 }
 
 export function removeSection(builderId: string, mode: string) {
+  dirtyBuilders.add(builderId);
   bundles.get(builderId)?.delete(mode);
+  persistBundle(builderId);
   emit();
 }
 
 export function clearBundle(builderId: string) {
+  dirtyBuilders.add(builderId);
+  const timer = nameTimers.get(builderId);
+  if (timer) {
+    clearTimeout(timer);
+    nameTimers.delete(builderId);
+  }
   bundles.delete(builderId);
   fileLabels.delete(builderId);
   bundleNames.delete(builderId);
+  del(`${BUNDLE_DB_PREFIX}${builderId}`).catch((err) => {
+    console.warn(`[pdfBundle] Gagal menghapus draft bundle ${builderId}:`, err);
+  });
   emit();
 }
 
@@ -106,11 +191,23 @@ export function getBundleName(builderId: string): string {
 }
 
 export function setBundleName(builderId: string, name: string) {
+  dirtyBuilders.add(builderId);
   if (name) bundleNames.set(builderId, name);
   else bundleNames.delete(builderId);
+
+  const prev = nameTimers.get(builderId);
+  if (prev) clearTimeout(prev);
+  nameTimers.set(
+    builderId,
+    setTimeout(() => {
+      nameTimers.delete(builderId);
+      persistBundle(builderId);
+    }, 500)
+  );
 }
 
 export function saveSection(builderId: string, mode: string, pages: BundlePage[], fileLabel?: string) {
+  dirtyBuilders.add(builderId);
   let m = bundles.get(builderId);
   if (!m) {
     m = new Map();
@@ -118,6 +215,7 @@ export function saveSection(builderId: string, mode: string, pages: BundlePage[]
   }
   m.set(mode, { pages, savedAt: Date.now() });
   if (fileLabel) fileLabels.set(builderId, fileLabel);
+  persistBundle(builderId);
   emit();
 }
 

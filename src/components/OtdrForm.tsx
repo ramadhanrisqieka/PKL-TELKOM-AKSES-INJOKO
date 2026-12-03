@@ -13,6 +13,7 @@ import { focusAndShake, showToast } from '../utils/uiFeedback';
 import type { ProjectData } from '../types/evidence';
 import '../assets/style_Otdr.css';
 import { useSharedProject } from '../utils/projectStore';
+import { useDraftState } from '../utils/draftStore';
 import DistrictSelect from './DistrictSelect';
 
 interface OtdrFormProps {
@@ -57,9 +58,17 @@ export default function OtdrForm({
   defaultTitleLine1,
 }: OtdrFormProps) {
   const [project, setProject] = useSharedProject(emptyProject);
-  const [titleLine1, setTitleLine1] = useState(defaultTitleLine1);
-
-  const [items, setItems] = useState<OtdrItem[]>([]);
+  const [draft, setDraft] = useDraftState('otdr', () => ({
+    titleLine1: defaultTitleLine1,
+    items: [] as OtdrItem[],
+  }));
+  const { titleLine1, items } = draft;
+  const setTitleLine1 = (v: string) => setDraft((prev) => ({ ...prev, titleLine1: v }));
+  const setItems = (u: OtdrItem[] | ((prev: OtdrItem[]) => OtdrItem[])) =>
+    setDraft((prev) => ({
+      ...prev,
+      items: typeof u === 'function' ? u(prev.items) : u,
+    }));
   const [loading, setLoading] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
 

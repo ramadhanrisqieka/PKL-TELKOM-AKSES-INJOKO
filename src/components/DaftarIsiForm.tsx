@@ -8,6 +8,7 @@ import SimpleExportOptionsPanel, {
 import { QUALITY_PRESETS, buildPdfFileName } from './ExportOptions';
 import { generatePdfFromElement } from '../utils/pdfFromElement';
 import { focusAndShake, showToast } from '../utils/uiFeedback';
+import { useDraftState } from '../utils/draftStore';
 import '../assets/style_DaftarIsi.css';
 
 interface DaftarIsiFormProps {
@@ -35,12 +36,21 @@ export default function DaftarIsiForm({
   defaultTitleLine3,
   defaultItems,
 }: DaftarIsiFormProps) {
-  const [titleLine1, setTitleLine1] = useState(defaultTitleLine1);
-  const [titleLine2, setTitleLine2] = useState(defaultTitleLine2);
-  const [titleLine3, setTitleLine3] = useState(defaultTitleLine3);
-  const [items, setItems] = useState<DaftarIsiItem[]>(
-    defaultItems.map((text) => ({ id: generateId(), text }))
-  );
+  const [draft, setDraft] = useDraftState('daftar-isi', () => ({
+    titleLine1: defaultTitleLine1,
+    titleLine2: defaultTitleLine2,
+    titleLine3: defaultTitleLine3,
+    items: defaultItems.map((text) => ({ id: generateId(), text })),
+  }));
+  const { titleLine1, titleLine2, titleLine3, items } = draft;
+  const setTitleLine1 = (v: string) => setDraft((prev) => ({ ...prev, titleLine1: v }));
+  const setTitleLine2 = (v: string) => setDraft((prev) => ({ ...prev, titleLine2: v }));
+  const setTitleLine3 = (v: string) => setDraft((prev) => ({ ...prev, titleLine3: v }));
+  const setItems = (u: DaftarIsiItem[] | ((prev: DaftarIsiItem[]) => DaftarIsiItem[])) =>
+    setDraft((prev) => ({
+      ...prev,
+      items: typeof u === 'function' ? u(prev.items) : u,
+    }));
 
   const [mode, setMode] = useState<'form' | 'preview'>('form');
   const [isProcessing, setIsProcessing] = useState(false);

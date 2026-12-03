@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import MainLayout from './MainLayout';
 import PdfImportPage from './PdfImportPage';
 import { buildPdfFileName } from './ExportOptions';
@@ -10,6 +10,7 @@ import {
 } from '../utils/pdfBundle';
 import { focusAndShake, showToast } from '../utils/uiFeedback';
 import { useSharedProject } from '../utils/projectStore';
+import { useDraftState } from '../utils/draftStore';
 import '../assets/style_Evidence.css';
 import '../assets/style_ExportOptions.css';
 import '../assets/style_PdfImport.css';
@@ -56,13 +57,30 @@ export default function PdfImportForm({
 }: PdfImportFormProps) {
   const [project] = useSharedProject();
 
-  const [items, setItems] = useState<ImportedPage[]>([]);
+  const [draft, setDraft] = useDraftState(`pdf-import-${fileTag.toLowerCase()}`, () => ({
+    items: [] as ImportedPage[],
+    fileName: '',
+  }));
+  const { items, fileName } = draft;
+  const setItems = (u: ImportedPage[] | ((prev: ImportedPage[]) => ImportedPage[])) =>
+    setDraft((prev) => ({
+      ...prev,
+      items: typeof u === 'function' ? u(prev.items) : u,
+    }));
+  const setFileName = (v: string) => setDraft((prev) => ({ ...prev, fileName: v }));
+
+  // Pastikan halaman PDF yang dipulihkan dari IndexedDB tetap terdaftar di rawPdfRegistry
+  useEffect(() => {
+    items.forEach((it) =>
+      registerRawPdfPage(it.id, { bytes: it.bytes, pageIndex: it.pageIndex })
+    );
+  }, [items]);
+
   const [loading, setLoading] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
 
   const [mode, setMode] = useState<'form' | 'preview'>('form');
   const [isProcessing, setIsProcessing] = useState(false);
-  const [fileName, setFileName] = useState('');
 
   // ---------- Impor file PDF ----------
   const handleImport = async (fileList: File[]) => {

@@ -1,7 +1,16 @@
-import React from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import MainLayout from '../components/MainLayout';
 import '../assets/vars_Welcome.css';
+import {
+  clearBuilderDrafts,
+  getBuilderDraftSummaries,
+  type BuilderDraftSummary,
+  type BuilderKey,
+} from '../utils/draftStore';
+import { clearSharedProject } from '../utils/projectStore';
+import { clearBundle } from '../utils/pdfBundle';
+import { showToast } from '../utils/uiFeedback';
 
 const quickActions = [
   {
@@ -24,8 +33,43 @@ const quickActions = [
   },
 ];
 
+const formatDraftTime = (ts: number) => {
+  if (!ts) return 'Tersimpan di browser';
+  return new Date(ts).toLocaleString('id-ID', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+};
+
 const Welcome: React.FC = () => {
   const navigate = useNavigate();
+  const [drafts, setDrafts] = useState<BuilderDraftSummary[]>([]);
+
+  const loadDrafts = useCallback(async () => {
+    try {
+      const list = await getBuilderDraftSummaries();
+      setDrafts(list.filter((d) => d.hasDraft));
+    } catch (err) {
+      console.warn('[Welcome] Gagal memuat ringkasan draft:', err);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadDrafts();
+  }, [loadDrafts]);
+
+  const handleDeleteDraft = async (builder: BuilderKey) => {
+    const label = builder.toUpperCase();
+    if (!window.confirm(`Hapus semua draft ${label} yang tersimpan di browser?`)) return;
+    clearSharedProject(builder);
+    clearBundle(`${builder}-builder`);
+    await clearBuilderDrafts(builder);
+    await loadDrafts();
+    showToast(`Draft ${label} berhasil dihapus.`, 'success');
+  };
 
   return (
     <MainLayout activeMenu="welcome" pageTitle="Welcome">
@@ -79,6 +123,52 @@ const Welcome: React.FC = () => {
             </button>
           </div>
         </div>
+
+        {drafts.length > 0 && (
+          <div className="lw-cards lw-reveal lw-d6" style={{ marginBottom: 20 }}>
+            {drafts.map((d) => {
+              const label = d.builder.toUpperCase();
+              const href = d.builder === 'baut' ? '/baut?mode=cover' : '/lact?mode=cover';
+              const title = d.projectName || d.lokasi || `Draft ${label} Tersimpan`;
+              const meta = [
+                d.district ? `District ${d.district}` : null,
+                `${d.savedParts} bagian tersimpan`,
+                formatDraftTime(d.updatedAt),
+              ]
+                .filter(Boolean)
+                .join(' • ');
+
+              return (
+                <div key={d.builder} className="lw-card" style={{ cursor: 'default' }}>
+                  <div className="lw-card-top">
+                    <span className="lw-card-badge">Draft {label}</span>
+                    <span className="lw-card-arrow">↺</span>
+                  </div>
+                  <h3 className="lw-card-title">{title}</h3>
+                  <p className="lw-card-desc">{meta}</p>
+                  <div style={{ display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="lw-btn lw-btn-primary"
+                      style={{ padding: '8px 14px', fontSize: 13 }}
+                      onClick={() => navigate(href)}
+                    >
+                      Lanjutkan Edit <span className="lw-arrow">→</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="lw-btn lw-btn-secondary"
+                      style={{ padding: '8px 14px', fontSize: 13 }}
+                      onClick={() => void handleDeleteDraft(d.builder)}
+                    >
+                      Hapus Draft
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
 
         <div className="lw-cards lw-reveal lw-d6">
           {quickActions.map((item) => (

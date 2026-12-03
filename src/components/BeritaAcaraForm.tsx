@@ -13,9 +13,12 @@ import ExportOptionsPanel, {
 import type { ProjectData } from '../types/evidence';
 import '../assets/style_BeritaAcara.css';
 import { useSharedProject } from '../utils/projectStore';
+import { useDraftState } from '../utils/draftStore';
+import { useSharedSigner } from '../utils/signerStore';
+import { useFileDrop } from '../utils/useFileDrop';
 import DistrictSelect from './DistrictSelect';
 import DualSignFields from './DualSignFields';
-import { DEFAULT_LEFT_PARTY, DEFAULT_RIGHT_PARTY, type SignParty } from './DualSignBlock';
+import { type SignParty } from './DualSignBlock';
 
 interface BeritaAcaraFormProps {
   /** 'LACT' atau 'BAUT' — dipakai untuk nama file yang diunduh */
@@ -56,20 +59,37 @@ export default function BeritaAcaraForm({
   dualSign = false,
 }: BeritaAcaraFormProps) {
   const [project, setProject] = useSharedProject(emptyProject);
-  const [docHeading, setDocHeading] = useState(defaultDocHeading);
-
-  const [tanggalISO, setTanggalISO] = useState('');
-  const [nama, setNama] = useState('');
-  const [nik, setNik] = useState('');
-  const [jabatanBaris1, setJabatanBaris1] = useState(dualSign ? DEFAULT_RIGHT_PARTY.jabatanBaris1 : 'WASPANG');
-  const [jabatanBaris2, setJabatanBaris2] = useState(dualSign ? DEFAULT_RIGHT_PARTY.jabatanBaris2 : 'PT. TELKOM AKSES');
-  const [kota, setKota] = useState('');
-  // Pihak kiri (hanya dipakai kalau dualSign). Pihak kanan = nama/nik/jabatan/tanda tangan di atas.
-  const [leftParty, setLeftParty] = useState<SignParty>(DEFAULT_LEFT_PARTY);
-
-  const [closingText, setClosingText] = useState(defaultClosingText);
-
-  const [signatureDataUrl, setSignatureDataUrl] = useState<string | null>(null);
+  const [signer, setSigner] = useSharedSigner(dualSign);
+  const [draft, setDraft] = useDraftState('berita-acara', () => ({
+    docHeading: defaultDocHeading,
+    closingText: defaultClosingText,
+  }));
+  const { docHeading, closingText } = draft;
+  const {
+    tanggalISO,
+    nama,
+    nik,
+    jabatanBaris1,
+    jabatanBaris2,
+    kota,
+    leftParty,
+    signatureDataUrl,
+  } = signer;
+  const setDocHeading = (v: string) => setDraft((prev) => ({ ...prev, docHeading: v }));
+  const setClosingText = (v: string) => setDraft((prev) => ({ ...prev, closingText: v }));
+  const setTanggalISO = (v: string) => setSigner((prev) => ({ ...prev, tanggalISO: v }));
+  const setNama = (v: string) => setSigner((prev) => ({ ...prev, nama: v }));
+  const setNik = (v: string) => setSigner((prev) => ({ ...prev, nik: v }));
+  const setJabatanBaris1 = (v: string) => setSigner((prev) => ({ ...prev, jabatanBaris1: v }));
+  const setJabatanBaris2 = (v: string) => setSigner((prev) => ({ ...prev, jabatanBaris2: v }));
+  const setKota = (v: string) => setSigner((prev) => ({ ...prev, kota: v }));
+  const setLeftParty = (u: SignParty | ((prev: SignParty) => SignParty)) =>
+    setSigner((prev) => ({
+      ...prev,
+      leftParty: typeof u === 'function' ? u(prev.leftParty) : u,
+    }));
+  const setSignatureDataUrl = (v: string | null) =>
+    setSigner((prev) => ({ ...prev, signatureDataUrl: v }));
 
   const [mode, setMode] = useState<'form' | 'preview'>('form');
   const [isProcessing, setIsProcessing] = useState(false);
@@ -90,6 +110,8 @@ export default function BeritaAcaraForm({
       showToast(`Foto tanda tangan "${file.name}" tidak bisa dibuka. Pastikan formatnya JPG atau PNG.`, 'error');
     }
   };
+
+  const signDrop = useFileDrop((files) => void handleSignatureChange(files[0] ?? null));
 
   const patchLeft = (p: Partial<SignParty>) => setLeftParty((prev) => ({ ...prev, ...p }));
   const patchRight = (p: Partial<SignParty>) => {
@@ -346,8 +368,11 @@ export default function BeritaAcaraForm({
               </label>
             </div>
 
-            <div className="evidence-heading-field">
-              <label htmlFor="ba-sign-upload">Tanda Tangan (opsional, foto atau scan)</label>
+            <div
+              className={`evidence-heading-field sign-dropzone${signDrop.isDragging ? ' dragging' : ''}`}
+              {...signDrop.dropProps}
+            >
+              <label htmlFor="ba-sign-upload">Tanda Tangan (opsional, seret &amp; lepas atau pilih foto/scan)</label>
               <input
                 id="ba-sign-upload"
                 type="file"

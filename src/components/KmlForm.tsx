@@ -12,6 +12,8 @@ import { focusAndShake, showToast } from '../utils/uiFeedback';
 import type { ProjectData } from '../types/evidence';
 import '../assets/style_Kml.css';
 import { useSharedProject } from '../utils/projectStore';
+import { useDraftState } from '../utils/draftStore';
+import { useFileDrop } from '../utils/useFileDrop';
 import DistrictSelect from './DistrictSelect';
 
 interface KmlFormProps {
@@ -36,10 +38,16 @@ const emptyProject: ProjectData = {
 
 export default function KmlForm({ docTitle, pageTitle, activeMenu, defaultDocHeading }: KmlFormProps) {
   const [project, setProject] = useSharedProject(emptyProject);
-  const [docHeading, setDocHeading] = useState(defaultDocHeading);
-
-  const [kmlImageFile, setKmlImageFile] = useState<File | null>(null);
-  const [kmlImagePreview, setKmlImagePreview] = useState<string | null>(null);
+  const [draft, setDraft] = useDraftState('kml', () => ({
+    docHeading: defaultDocHeading,
+    kmlImageFile: null as File | null,
+    kmlImagePreview: null as string | null,
+  }));
+  const { docHeading, kmlImageFile, kmlImagePreview } = draft;
+  const setDocHeading = (v: string) => setDraft((prev) => ({ ...prev, docHeading: v }));
+  const setKmlImageFile = (v: File | null) => setDraft((prev) => ({ ...prev, kmlImageFile: v }));
+  const setKmlImagePreview = (v: string | null) =>
+    setDraft((prev) => ({ ...prev, kmlImagePreview: v }));
 
   const [mode, setMode] = useState<'form' | 'preview'>('form');
   const [isProcessing, setIsProcessing] = useState(false);
@@ -63,6 +71,8 @@ export default function KmlForm({ docTitle, pageTitle, activeMenu, defaultDocHea
       showToast(`Gambar "${file.name}" tidak bisa dibuka. Pastikan formatnya JPG atau PNG.`, 'error');
     }
   };
+
+  const kmlDrop = useFileDrop((files) => void handleKmlImageChange(files[0] ?? null));
 
   const handlePreview = () => {
     if (docHeading.trim() === '') {
@@ -213,7 +223,11 @@ export default function KmlForm({ docTitle, pageTitle, activeMenu, defaultDocHea
           <label htmlFor="kml-image-upload">
             Gambar Lampiran KML (screenshot Google Earth: jalur kabel, titik ODC/ODP, kotak pengukuran jarak)
           </label>
-          <label htmlFor="kml-image-upload" className="kml-image-upload-box">
+          <label
+            htmlFor="kml-image-upload"
+            className={`kml-image-upload-box${kmlDrop.isDragging ? ' dragging' : ''}`}
+            {...kmlDrop.dropProps}
+          >
             {kmlImagePreview ? (
               <img src={kmlImagePreview} alt="Pratinjau lampiran KML" />
             ) : (

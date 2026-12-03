@@ -15,6 +15,7 @@ import { focusAndShake, showToast } from '../utils/uiFeedback';
 import type { ProjectData, EvidenceItem } from '../types/evidence';
 import '../assets/style_Evidence.css';
 import { useSharedProject } from '../utils/projectStore';
+import { useDraftState } from '../utils/draftStore';
 import DistrictSelect from './DistrictSelect';
 
 interface EvidenceFormProps {
@@ -99,12 +100,33 @@ export default function EvidenceForm({
     : EVIDENCE_SLOTS[0];
 
   const [project, setProject] = useSharedProject(emptyProject);
-  const [docHeadingByMode, setDocHeadingByMode] = useState<Record<BulkLikeMode, string>>(
-    () =>
-      Object.fromEntries(
-        BULK_LIKE_MODES.map((slot) => [slot, defaultHeadingForSlot(slot)])
-      ) as Record<BulkLikeMode, string>
-  );
+  const [draft, setDraft] = useDraftState('evidence', () => ({
+    docHeadingByMode: Object.fromEntries(
+      BULK_LIKE_MODES.map((slot) => [slot, defaultHeadingForSlot(slot)])
+    ) as Record<BulkLikeMode, string>,
+    evidenceItemsByMode: Object.fromEntries(
+      BULK_LIKE_MODES.map((slot) => [slot, [] as EvidenceItem[]])
+    ) as Record<BulkLikeMode, EvidenceItem[]>,
+  }));
+  const { docHeadingByMode, evidenceItemsByMode } = draft;
+  const setDocHeadingByMode = (
+    u:
+      | Record<BulkLikeMode, string>
+      | ((prev: Record<BulkLikeMode, string>) => Record<BulkLikeMode, string>)
+  ) =>
+    setDraft((prev) => ({
+      ...prev,
+      docHeadingByMode: typeof u === 'function' ? u(prev.docHeadingByMode) : u,
+    }));
+  const setEvidenceItemsByMode = (
+    u:
+      | Record<BulkLikeMode, EvidenceItem[]>
+      | ((prev: Record<BulkLikeMode, EvidenceItem[]>) => Record<BulkLikeMode, EvidenceItem[]>)
+  ) =>
+    setDraft((prev) => ({
+      ...prev,
+      evidenceItemsByMode: typeof u === 'function' ? u(prev.evidenceItemsByMode) : u,
+    }));
 
   const docHeading = isBulkLikeMode(uploadMode)
     ? docHeadingByMode[uploadMode]
@@ -115,16 +137,6 @@ export default function EvidenceForm({
       setDocHeadingByMode((prev) => ({ ...prev, [uploadMode]: value }));
     }
   };
-
-  // Keranjang TERPISAH untuk Lampiran Evidence 1-12
-  // (ganti mode tidak saling menghapus isian satu sama lain)
-  const [evidenceItemsByMode, setEvidenceItemsByMode] = useState<Record<BulkLikeMode, EvidenceItem[]>>(
-    () =>
-      Object.fromEntries(BULK_LIKE_MODES.map((slot) => [slot, [] as EvidenceItem[]])) as Record<
-        BulkLikeMode,
-        EvidenceItem[]
-      >
-  );
   const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number } | null>(null);
   const [isDragging, setIsDragging] = useState(false);
 

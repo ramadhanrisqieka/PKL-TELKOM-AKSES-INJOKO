@@ -16,9 +16,12 @@ import { buildSheetTable, paginateTable, prepareOpmTable, stretchRowsToFit, type
 import type { ProjectData } from '../types/evidence';
 import '../assets/style_ExcelDoc.css';
 import { useSharedProject } from '../utils/projectStore';
+import { useDraftState } from '../utils/draftStore';
+import { useSharedSigner } from '../utils/signerStore';
+import { useFileDrop } from '../utils/useFileDrop';
 import DistrictSelect from './DistrictSelect';
 import DualSignFields from './DualSignFields';
-import { DEFAULT_LEFT_PARTY, DEFAULT_RIGHT_PARTY, type SignParty } from './DualSignBlock';
+import { type SignParty } from './DualSignBlock';
 
 export type ExcelDocKind = 'boq' | 'opm' | 'mancore';
 
@@ -93,27 +96,55 @@ export default function ExcelDocForm({
   const inputId = `xdoc-${kind}-excel`;
 
   const [project, setProject] = useSharedProject(emptyProject);
-  const [titleLine1, setTitleLine1] = useState(defaultTitleLine1);
-  const [titleLine2, setTitleLine2] = useState(defaultTitleLine2 ?? '');
+  const [signer, setSigner] = useSharedSigner(dualSign);
   const twoLines = defaultTitleLine2 !== undefined;
-
-  // Sumber isi: file Excel (utama) atau satu gambar (cadangan)
-  const [source, setSource] = useState<'excel' | 'image'>('excel');
-  const [workbook, setWorkbook] = useState<WorkbookModel | null>(null);
-  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [draft, setDraft] = useDraftState(`excel-${kind}`, () => ({
+    titleLine1: defaultTitleLine1,
+    titleLine2: defaultTitleLine2 ?? '',
+    source: 'excel' as 'excel' | 'image',
+    workbook: null as WorkbookModel | null,
+    selected: new Set<string>(),
+    image: null as { file: File; preview: string } | null,
+    showSign: defaultShowSign,
+  }));
+  const { titleLine1, titleLine2, source, workbook, selected, image, showSign } = draft;
+  const {
+    tanggalISO,
+    nama,
+    nik,
+    jabatanBaris1,
+    jabatanBaris2,
+    kota,
+    signatureDataUrl,
+    leftParty,
+  } = signer;
+  const setTitleLine1 = (v: string) => setDraft((prev) => ({ ...prev, titleLine1: v }));
+  const setTitleLine2 = (v: string) => setDraft((prev) => ({ ...prev, titleLine2: v }));
+  const setSource = (v: 'excel' | 'image') => setDraft((prev) => ({ ...prev, source: v }));
+  const setWorkbook = (v: WorkbookModel | null) => setDraft((prev) => ({ ...prev, workbook: v }));
+  const setSelected = (u: Set<string> | ((prev: Set<string>) => Set<string>)) =>
+    setDraft((prev) => ({
+      ...prev,
+      selected: typeof u === 'function' ? u(prev.selected) : u,
+    }));
   const [importLoading, setImportLoading] = useState(false);
   const [importError, setImportError] = useState('');
-  const [image, setImage] = useState<{ file: File; preview: string } | null>(null);
-
-  const [showSign, setShowSign] = useState(defaultShowSign);
-  const [tanggalISO, setTanggalISO] = useState('');
-  const [nama, setNama] = useState('');
-  const [nik, setNik] = useState('');
-  const [jabatanBaris1, setJabatanBaris1] = useState(dualSign ? DEFAULT_RIGHT_PARTY.jabatanBaris1 : 'WASPANG');
-  const [jabatanBaris2, setJabatanBaris2] = useState(dualSign ? DEFAULT_RIGHT_PARTY.jabatanBaris2 : 'PT. TELKOM AKSES');
-  const [kota, setKota] = useState('');
-  const [signatureDataUrl, setSignatureDataUrl] = useState<string | null>(null);
-  const [leftParty, setLeftParty] = useState<SignParty>(DEFAULT_LEFT_PARTY);
+  const setImage = (v: { file: File; preview: string } | null) =>
+    setDraft((prev) => ({ ...prev, image: v }));
+  const setShowSign = (v: boolean) => setDraft((prev) => ({ ...prev, showSign: v }));
+  const setTanggalISO = (v: string) => setSigner((prev) => ({ ...prev, tanggalISO: v }));
+  const setNama = (v: string) => setSigner((prev) => ({ ...prev, nama: v }));
+  const setNik = (v: string) => setSigner((prev) => ({ ...prev, nik: v }));
+  const setJabatanBaris1 = (v: string) => setSigner((prev) => ({ ...prev, jabatanBaris1: v }));
+  const setJabatanBaris2 = (v: string) => setSigner((prev) => ({ ...prev, jabatanBaris2: v }));
+  const setKota = (v: string) => setSigner((prev) => ({ ...prev, kota: v }));
+  const setSignatureDataUrl = (v: string | null) =>
+    setSigner((prev) => ({ ...prev, signatureDataUrl: v }));
+  const setLeftParty = (u: SignParty | ((prev: SignParty) => SignParty)) =>
+    setSigner((prev) => ({
+      ...prev,
+      leftParty: typeof u === 'function' ? u(prev.leftParty) : u,
+    }));
 
   const [mode, setMode] = useState<'form' | 'preview'>('form');
   const [isProcessing, setIsProcessing] = useState(false);
@@ -237,6 +268,9 @@ export default function ExcelDocForm({
       showToast(`Foto tanda tangan "${file.name}" tidak bisa dibuka. Pastikan formatnya JPG atau PNG.`, 'error');
     }
   };
+
+  const imgDrop = useFileDrop((files) => void handleImageChange(files[0] ?? null));
+  const signDrop = useFileDrop((files) => void handleSignatureChange(files[0] ?? null));
 
   const patchLeft = (p: Partial<SignParty>) => setLeftParty((prev) => ({ ...prev, ...p }));
   const patchRight = (p: Partial<SignParty>) => {
@@ -481,7 +515,11 @@ export default function ExcelDocForm({
             />
           ) : (
             <div className="xdoc-import">
-              <label htmlFor={`${inputId}-img`} className="xdoc-dropzone">
+              <label
+                htmlFor={`${inputId}-img`}
+                className={`xdoc-dropzone${imgDrop.isDragging ? ' dragging' : ''}`}
+                {...imgDrop.dropProps}
+              >
                 {image ? (
                   <img src={image.preview} alt={info.fileTag} className="xdoc-image-preview" />
                 ) : (
@@ -574,8 +612,11 @@ export default function ExcelDocForm({
               </label>
             </div>
 
-            <div className="evidence-heading-field">
-              <label htmlFor={`${inputId}-sign`}>Tanda Tangan (opsional, foto atau scan)</label>
+            <div
+              className={`evidence-heading-field sign-dropzone${signDrop.isDragging ? ' dragging' : ''}`}
+              {...signDrop.dropProps}
+            >
+              <label htmlFor={`${inputId}-sign`}>Tanda Tangan (opsional, seret &amp; lepas atau pilih foto/scan)</label>
               <input
                 id={`${inputId}-sign`}
                 type="file"

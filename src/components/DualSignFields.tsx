@@ -1,4 +1,5 @@
 import { compressImage } from '../utils/imageCompress';
+import { useFileDrop } from '../utils/useFileDrop';
 import type { SignParty } from './DualSignBlock';
 import '../assets/style_Evidence.css';
 import '../assets/style_DualSign.css';
@@ -28,12 +29,16 @@ export default function DualSignFields({ idPrefix, left, right, onLeftChange, on
     }
   };
 
+  const leftDrop = useFileDrop((files) => void handleFile(files[0] ?? null, onLeftChange));
+  const rightDrop = useFileDrop((files) => void handleFile(files[0] ?? null, onRightChange));
+
   const group = (
     key: 'kiri' | 'kanan',
     title: string,
     desc: string,
     party: SignParty,
-    onChange: (patch: Partial<SignParty>) => void
+    onChange: (patch: Partial<SignParty>) => void,
+    drop: ReturnType<typeof useFileDrop>
   ) => (
     <div className="dsign-group">
       <p className="dsign-group-title">{title}</p>
@@ -56,8 +61,11 @@ export default function DualSignFields({ idPrefix, left, right, onLeftChange, on
           <input type="text" value={party.jabatanBaris2} onChange={(e) => onChange({ jabatanBaris2: e.target.value })} />
         </label>
       </div>
-      <div className="evidence-heading-field">
-        <label htmlFor={`${idPrefix}-sign-${key}`}>Tanda Tangan (opsional, foto atau scan)</label>
+      <div
+        className={`evidence-heading-field sign-dropzone${drop.isDragging ? ' dragging' : ''}`}
+        {...drop.dropProps}
+      >
+        <label htmlFor={`${idPrefix}-sign-${key}`}>Tanda Tangan (opsional, seret &amp; lepas atau pilih foto/scan)</label>
         <input
           id={`${idPrefix}-sign-${key}`}
           type="file"
@@ -75,8 +83,8 @@ export default function DualSignFields({ idPrefix, left, right, onLeftChange, on
 
   return (
     <>
-      {group('kiri', 'Penandatangan Kiri', 'Pihak pertama di sisi kiri (tanpa kota dan tanggal).', left, onLeftChange)}
-      {group('kanan', 'Penandatangan Kanan', 'Pihak kedua di sisi kanan; kota dan tanggal tampil di atas jabatannya.', right, onRightChange)}
+      {group('kiri', 'Penandatangan Kiri', 'Pihak pertama di sisi kiri (tanpa kota dan tanggal).', left, onLeftChange, leftDrop)}
+      {group('kanan', 'Penandatangan Kanan', 'Pihak kedua di sisi kanan; kota dan tanggal tampil di atas jabatannya.', right, onRightChange, rightDrop)}
     </>
   );
 }

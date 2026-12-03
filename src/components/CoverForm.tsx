@@ -11,6 +11,7 @@ import { focusAndShake, showToast } from '../utils/uiFeedback';
 import type { ProjectData } from '../types/evidence';
 import '../assets/style_Cover.css';
 import { useSharedProject } from '../utils/projectStore';
+import { useDraftState } from '../utils/draftStore';
 import DistrictSelect from './DistrictSelect';
 
 interface CoverFormProps {
@@ -41,10 +42,17 @@ export default function CoverForm({
   defaultTitleLine2,
 }: CoverFormProps) {
   const [project, setProject] = useSharedProject(emptyProject);
-  const [titleLine1, setTitleLine1] = useState(defaultTitleLine1);
-  const [titleLine2, setTitleLine2] = useState(defaultTitleLine2);
-  const [partyLine1, setPartyLine1] = useState('PT. TELKOM INFRASTRUKTUR INDONESIA, Tbk.');
-  const [partyLine2, setPartyLine2] = useState('PT. TELKOM AKSES');
+  const [draft, setDraft] = useDraftState('cover', () => ({
+    titleLine1: defaultTitleLine1,
+    titleLine2: defaultTitleLine2,
+    partyLine1: 'PT. TELKOM INFRASTRUKTUR INDONESIA, Tbk.',
+    partyLine2: 'PT. TELKOM AKSES',
+  }));
+  const { titleLine1, titleLine2, partyLine1, partyLine2 } = draft;
+  const setTitleLine1 = (v: string) => setDraft((prev) => ({ ...prev, titleLine1: v }));
+  const setTitleLine2 = (v: string) => setDraft((prev) => ({ ...prev, titleLine2: v }));
+  const setPartyLine1 = (v: string) => setDraft((prev) => ({ ...prev, partyLine1: v }));
+  const setPartyLine2 = (v: string) => setDraft((prev) => ({ ...prev, partyLine2: v }));
 
   const [mode, setMode] = useState<'form' | 'preview'>('form');
   const [isProcessing, setIsProcessing] = useState(false);
