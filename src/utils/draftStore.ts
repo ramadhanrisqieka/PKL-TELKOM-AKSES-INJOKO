@@ -12,6 +12,9 @@ import { del, get, keys, set } from 'idb-keyval';
 
 export type BuilderKey = 'lact' | 'baut';
 
+export const DEFAULT_DRAFT_ID = 'default';
+const ACTIVE_DRAFT_STORAGE_PREFIX = 'verita-active-draft:';
+
 interface StoredDraft {
   version: number;
   updatedAt: number;
@@ -47,7 +50,66 @@ const pendingPayloads = new Map<string, { version: number; serialize?: (v: unkno
 export const builderFromPath = (pathname: string): BuilderKey =>
   pathname.startsWith('/baut') ? 'baut' : 'lact';
 
-export const makeDraftKey = (builder: BuilderKey, name: string) => `draft:${builder}:${name}`;
+const activeDraftIds = new Map<BuilderKey, string>();
+const activeDraftListeners = new Set<() => void>();
+
+function readActiveDraftId(builder: BuilderKey): string {
+  const cached = activeDraftIds.get(builder);
+  if (cached) return cached;
+  if (typeof window !== 'undefined') {
+    try {
+      const saved = window.localStorage.getItem(`${ACTIVE_DRAFT_STORAGE_PREFIX}${builder}`);
+      if (saved && saved.trim()) {
+        activeDraftIds.set(builder, saved);
+        return saved;
+      }
+    } catch {
+      // Abaikan jika localStorage tidak tersedia
+    }
+  }
+  return DEFAULT_DRAFT_ID;
+}
+
+export function getActiveDraftId(builder: BuilderKey): string {
+  return readActiveDraftId(builder);
+}
+
+export function setActiveDraftId(builder: BuilderKey, draftId: string) {
+  const clean = draftId.trim() || DEFAULT_DRAFT_ID;
+  activeDraftIds.set(builder, clean);
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(`${ACTIVE_DRAFT_STORAGE_PREFIX}${builder}`, clean);
+    } catch {
+      // Abaikan jika localStorage penuh/diblokir
+    }
+  }
+  activeDraftListeners.forEach((l) => l());
+}
+
+export function createNewDraftId(): string {
+  return `d-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
+const subscribeActiveDraft = (l: () => void) => {
+  activeDraftListeners.add(l);
+  return () => {
+    activeDraftListeners.delete(l);
+  };
+};
+
+export function useActiveDraftId(builder: BuilderKey): string {
+  return useSyncExternalStore(subscribeActiveDraft, () => getActiveDraftId(builder));
+}
+
+export const makeDraftKey = (
+  builder: BuilderKey,
+  name: string,
+  draftId: string = getActiveDraftId(builder)
+) =>
+  draftId === DEFAULT_DRAFT_ID
+    ? `draft:${builder}:${name}`
+    : `draft:${builder}:slot:${draftId}:${name}`;
 
 const notify = () => {
   listeners.forEach((l) => l());
@@ -157,6 +219,8 @@ function hydrateKey<T>(fullKey: string, options: DraftOptions<T>): Promise<void>
 
 export interface BuilderDraftSummary {
   builder: BuilderKey;
+  draftId: string;
+  isActive: boolean;
   hasDraft: boolean;
   projectName: string;
   lokasi: string;
@@ -165,19 +229,67 @@ export interface BuilderDraftSummary {
   savedParts: number;
 }
 
-/** Ringkasan draft LACT & BAUT di IndexedDB untuk ditampilkan di halaman Welcome. */
+function parseIndexedKey(
+  fullKey: string
+): { builder: BuilderKey; draftId: string; kind: 'project' | 'bundle' | 'form' } | null {
+  // Format bundle: draft:bundle:lact-builder  atau  draft:bundle:lact-builder::<draftId>
+  if (fullKey.startsWith('draft:bundle:')) {
+    const rest = fullKey.slice('draft:bundle:'.length);
+    const [builderId, slot] = rest.split('::');
+    const builder: BuilderKey | null =
+      builderId === 'lact-builder' ? 'lact' : builderId === 'baut-builder' ? 'baut' : null;
+    if (!builder) return null;
+    return { builder, draftId: slot || DEFAULT_DRAFT_ID, kind: 'bundle' };
+  }
+
+  // Format form/project: draft:<builder>:slot:<draftId>:<name> atau draft:<builder>:<name>
+  for (const builder of ['lact', 'baut'] as const) {
+    const slotPrefix = `draft:${builder}:slot:`;
+    if (fullKey.startsWith(slotPrefix)) {
+      const rest = fullKey.slice(slotPrefix.length);
+      const sep = rest.indexOf(':');
+      if (sep <= 0) return null;
+      const draftId = rest.slice(0, sep);
+      const name = rest.slice(sep + 1);
+      return { builder, draftId, kind: name === 'project' ? 'project' : 'form' };
+    }
+
+    const defaultPrefix = `draft:${builder}:`;
+    if (fullKey.startsWith(defaultPrefix)) {
+      const name = fullKey.slice(defaultPrefix.length);
+      return {
+        builder,
+        draftId: DEFAULT_DRAFT_ID,
+        kind: name === 'project' ? 'project' : 'form',
+      };
+    }
+  }
+  return null;
+}
+
+/** Ringkasan semua draft LACT & BAUT di IndexedDB untuk ditampilkan di halaman Welcome. */
 export async function getBuilderDraftSummaries(): Promise<BuilderDraftSummary[]> {
   const allKeys = await keys();
-  const builders: BuilderKey[] = ['lact', 'baut'];
+  const grouped = new Map<
+    string,
+    { builder: BuilderKey; draftId: string; keys: { fullKey: string; kind: 'project' | 'bundle' | 'form' }[] }
+  >();
 
-  return Promise.all(
-    builders.map(async (builder) => {
-      const prefix = `draft:${builder}:`;
-      const bundleKey = `draft:bundle:${builder}-builder`;
-      const matching = allKeys.filter(
-        (k): k is string => typeof k === 'string' && (k.startsWith(prefix) || k === bundleKey)
-      );
+  for (const k of allKeys) {
+    if (typeof k !== 'string') continue;
+    const parsed = parseIndexedKey(k);
+    if (!parsed) continue;
+    const groupId = `${parsed.builder}::${parsed.draftId}`;
+    let entry = grouped.get(groupId);
+    if (!entry) {
+      entry = { builder: parsed.builder, draftId: parsed.draftId, keys: [] };
+      grouped.set(groupId, entry);
+    }
+    entry.keys.push({ fullKey: k, kind: parsed.kind });
+  }
 
+  const summaries = await Promise.all(
+    Array.from(grouped.values()).map(async (group) => {
       let updatedAt = 0;
       let projectName = '';
       let lokasi = '';
@@ -185,14 +297,14 @@ export async function getBuilderDraftSummaries(): Promise<BuilderDraftSummary[]>
       let savedParts = 0;
 
       await Promise.all(
-        matching.map(async (fullKey) => {
+        group.keys.map(async ({ fullKey, kind }) => {
           const raw = await get<Record<string, unknown>>(fullKey);
           if (!raw || typeof raw !== 'object') return;
 
           const ts = typeof raw.updatedAt === 'number' ? raw.updatedAt : 0;
           if (ts > updatedAt) updatedAt = ts;
 
-          if (fullKey === `${prefix}project` && raw.data && typeof raw.data === 'object') {
+          if (kind === 'project' && raw.data && typeof raw.data === 'object') {
             const d = raw.data as Record<string, unknown>;
             const p = typeof d.proyek === 'string' ? d.proyek.trim() : '';
             const l = typeof d.lokasi === 'string' ? d.lokasi.trim() : '';
@@ -211,7 +323,9 @@ export async function getBuilderDraftSummaries(): Promise<BuilderDraftSummary[]>
       );
 
       return {
-        builder,
+        builder: group.builder,
+        draftId: group.draftId,
+        isActive: getActiveDraftId(group.builder) === group.draftId,
         hasDraft: savedParts > 0,
         projectName,
         lokasi,
@@ -221,13 +335,17 @@ export async function getBuilderDraftSummaries(): Promise<BuilderDraftSummary[]>
       };
     })
   );
+
+  return summaries
+    .filter((s) => s.hasDraft)
+    .sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
 /** Hapus satu draft tertentu dari memori dan IndexedDB. */
-export function clearDraft(name: string, builder?: BuilderKey) {
+export function clearDraft(name: string, builder?: BuilderKey, draftId?: string) {
   const targets: BuilderKey[] = builder ? [builder] : ['lact', 'baut'];
   for (const b of targets) {
-    const fullKey = makeDraftKey(b, name);
+    const fullKey = makeDraftKey(b, name, draftId ?? getActiveDraftId(b));
     dirtyBeforeHydrate.add(fullKey);
     cancelSave(fullKey);
     store.delete(fullKey);
@@ -236,6 +354,38 @@ export function clearDraft(name: string, builder?: BuilderKey) {
     });
   }
   notify();
+}
+
+/** Hapus semua key form untuk satu draftId tertentu pada builder tertentu. */
+export async function clearBuilderDraft(builder: BuilderKey, draftId: string): Promise<void> {
+  const matchesKey = (fullKey: string) => {
+    const parsed = parseIndexedKey(fullKey);
+    return parsed !== null && parsed.builder === builder && parsed.draftId === draftId && parsed.kind !== 'bundle';
+  };
+
+  for (const fullKey of Array.from(store.keys())) {
+    if (matchesKey(fullKey)) {
+      dirtyBeforeHydrate.add(fullKey);
+      cancelSave(fullKey);
+      store.delete(fullKey);
+    }
+  }
+  notify();
+
+  try {
+    const allKeys = await keys();
+    await Promise.all(
+      allKeys
+        .filter((k): k is string => typeof k === 'string' && matchesKey(k))
+        .map((k) => {
+          dirtyBeforeHydrate.add(k);
+          cancelSave(k);
+          return del(k);
+        })
+    );
+  } catch (err) {
+    console.warn(`[draftStore] Gagal membersihkan draft ${builder}:${draftId} di IndexedDB:`, err);
+  }
 }
 
 /** Hapus semua draft milik builder tertentu (mis. saat Reset / Mulai Proyek Baru). */
@@ -267,7 +417,8 @@ export async function clearBuilderDrafts(builder: BuilderKey): Promise<void> {
 }
 
 /**
- * Pengganti useState dengan autosave otomatis ke IndexedDB per builder (/lact atau /baut).
+ * Pengganti useState dengan autosave otomatis ke IndexedDB per builder (/lact atau /baut)
+ * dan per draftId aktif.
  */
 export function useDraftState<T>(
   name: string,
@@ -276,7 +427,8 @@ export function useDraftState<T>(
 ): [T, (u: Updater<T>) => void] {
   const { pathname } = useLocation();
   const builder = builderFromPath(pathname);
-  const fullKey = makeDraftKey(builder, name);
+  const draftId = useActiveDraftId(builder);
+  const fullKey = makeDraftKey(builder, name, draftId);
 
   const initialRef = useRef<T | undefined>(undefined);
   if (initialRef.current === undefined) {

@@ -3,8 +3,10 @@ import { useNavigate } from 'react-router-dom';
 import MainLayout from '../components/MainLayout';
 import '../assets/vars_Welcome.css';
 import {
-  clearBuilderDrafts,
+  clearBuilderDraft,
+  createNewDraftId,
   getBuilderDraftSummaries,
+  setActiveDraftId,
   type BuilderDraftSummary,
   type BuilderKey,
 } from '../utils/draftStore';
@@ -61,14 +63,24 @@ const Welcome: React.FC = () => {
     void loadDrafts();
   }, [loadDrafts]);
 
-  const handleDeleteDraft = async (builder: BuilderKey) => {
+  const handleDeleteDraft = async (builder: BuilderKey, draftId: string) => {
     const label = builder.toUpperCase();
-    if (!window.confirm(`Hapus semua draft ${label} yang tersimpan di browser?`)) return;
-    clearSharedProject(builder);
-    clearBundle(`${builder}-builder`);
-    await clearBuilderDrafts(builder);
+    if (!window.confirm(`Hapus draft ${label} ini dari browser?`)) return;
+    clearSharedProject(builder, draftId);
+    clearBundle(`${builder}-builder`, draftId);
+    await clearBuilderDraft(builder, draftId);
     await loadDrafts();
     showToast(`Draft ${label} berhasil dihapus.`, 'success');
+  };
+
+  const handleOpenDraft = (builder: BuilderKey, draftId: string) => {
+    setActiveDraftId(builder, draftId);
+    navigate(builder === 'baut' ? '/baut?mode=cover' : '/lact?mode=cover');
+  };
+
+  const handleCreateNewDraft = (builder: BuilderKey) => {
+    setActiveDraftId(builder, createNewDraftId());
+    navigate(builder === 'baut' ? '/baut?mode=cover' : '/lact?mode=cover');
   };
 
   return (
@@ -125,48 +137,82 @@ const Welcome: React.FC = () => {
         </div>
 
         {drafts.length > 0 && (
-          <div className="lw-cards lw-reveal lw-d6" style={{ marginBottom: 20 }}>
-            {drafts.map((d) => {
-              const label = d.builder.toUpperCase();
-              const href = d.builder === 'baut' ? '/baut?mode=cover' : '/lact?mode=cover';
-              const title = d.projectName || d.lokasi || `Draft ${label} Tersimpan`;
-              const meta = [
-                d.district ? `District ${d.district}` : null,
-                `${d.savedParts} bagian tersimpan`,
-                formatDraftTime(d.updatedAt),
-              ]
-                .filter(Boolean)
-                .join(' • ');
+          <div style={{ width: '100%', maxWidth: 960, marginBottom: 20 }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+                flexWrap: 'wrap',
+                marginBottom: 12,
+              }}
+            >
+              <strong style={{ fontSize: 15 }}>Draft Tersimpan ({drafts.length})</strong>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="lw-btn lw-btn-secondary"
+                  style={{ padding: '6px 12px', fontSize: 13 }}
+                  onClick={() => handleCreateNewDraft('lact')}
+                >
+                  + Draft LACT Baru
+                </button>
+                <button
+                  type="button"
+                  className="lw-btn lw-btn-secondary"
+                  style={{ padding: '6px 12px', fontSize: 13 }}
+                  onClick={() => handleCreateNewDraft('baut')}
+                >
+                  + Draft BAUT Baru
+                </button>
+              </div>
+            </div>
+            <div className="lw-cards lw-reveal lw-d6">
+              {drafts.map((d) => {
+                const label = d.builder.toUpperCase();
+                const title = d.projectName || d.lokasi || `Draft ${label} Tersimpan`;
+                const meta = [
+                  d.district ? `District ${d.district}` : null,
+                  `${d.savedParts} bagian tersimpan`,
+                  formatDraftTime(d.updatedAt),
+                ]
+                  .filter(Boolean)
+                  .join(' • ');
 
-              return (
-                <div key={d.builder} className="lw-card" style={{ cursor: 'default' }}>
-                  <div className="lw-card-top">
-                    <span className="lw-card-badge">Draft {label}</span>
-                    <span className="lw-card-arrow">↺</span>
+                return (
+                  <div key={`${d.builder}:${d.draftId}`} className="lw-card" style={{ cursor: 'default' }}>
+                    <div className="lw-card-top">
+                      <span className="lw-card-badge">
+                        Draft {label}
+                        {d.isActive ? ' • Aktif' : ''}
+                      </span>
+                      <span className="lw-card-arrow">↺</span>
+                    </div>
+                    <h3 className="lw-card-title">{title}</h3>
+                    <p className="lw-card-desc">{meta}</p>
+                    <div style={{ display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className="lw-btn lw-btn-primary"
+                        style={{ padding: '8px 14px', fontSize: 13 }}
+                        onClick={() => handleOpenDraft(d.builder, d.draftId)}
+                      >
+                        Lanjutkan Edit <span className="lw-arrow">→</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="lw-btn lw-btn-secondary"
+                        style={{ padding: '8px 14px', fontSize: 13 }}
+                        onClick={() => void handleDeleteDraft(d.builder, d.draftId)}
+                      >
+                        Hapus Draft
+                      </button>
+                    </div>
                   </div>
-                  <h3 className="lw-card-title">{title}</h3>
-                  <p className="lw-card-desc">{meta}</p>
-                  <div style={{ display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap' }}>
-                    <button
-                      type="button"
-                      className="lw-btn lw-btn-primary"
-                      style={{ padding: '8px 14px', fontSize: 13 }}
-                      onClick={() => navigate(href)}
-                    >
-                      Lanjutkan Edit <span className="lw-arrow">→</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="lw-btn lw-btn-secondary"
-                      style={{ padding: '8px 14px', fontSize: 13 }}
-                      onClick={() => void handleDeleteDraft(d.builder)}
-                    >
-                      Hapus Draft
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
         )}
 

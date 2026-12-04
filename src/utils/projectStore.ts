@@ -19,8 +19,13 @@ import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { useLocation } from 'react-router-dom';
 import { del, get, set } from 'idb-keyval';
 import type { ProjectData } from '../types/evidence';
-
-type BuilderKey = 'lact' | 'baut';
+import {
+  builderFromPath,
+  getActiveDraftId,
+  makeDraftKey,
+  useActiveDraftId,
+  type BuilderKey,
+} from './draftStore';
 
 interface StoredProjectDraft {
   version: number;
@@ -42,14 +47,12 @@ const EMPTY: ProjectData = {
 
 type Updater = ProjectData | ((prev: ProjectData) => ProjectData);
 
-const store = new Map<BuilderKey, ProjectData>();
+const store = new Map<string, ProjectData>();
 const listeners = new Set<() => void>();
-const hydrating = new Map<BuilderKey, Promise<void>>();
-const hydrated = new Set<BuilderKey>();
-const dirtyBeforeHydrate = new Set<BuilderKey>();
-const saveTimers = new Map<BuilderKey, ReturnType<typeof setTimeout>>();
-
-const dbKey = (key: BuilderKey) => `draft:${key}:project`;
+const hydrating = new Map<string, Promise<void>>();
+const hydrated = new Set<string>();
+const dirtyBeforeHydrate = new Set<string>();
+const saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 const notify = () => {
   listeners.forEach((l) => l());
@@ -61,8 +64,6 @@ const subscribe = (l: () => void) => {
     listeners.delete(l);
   };
 };
-
-const keyFromPath = (pathname: string): BuilderKey => (pathname.startsWith('/baut') ? 'baut' : 'lact');
 
 function isValidProjectData(value: unknown): value is ProjectData {
   if (!value || typeof value !== 'object') return false;
@@ -77,15 +78,15 @@ function isValidProjectData(value: unknown): value is ProjectData {
   );
 }
 
-function hydrateKey(key: BuilderKey): Promise<void> {
-  if (hydrated.has(key)) return Promise.resolve();
-  const existing = hydrating.get(key);
+function hydrateKey(fullKey: string): Promise<void> {
+  if (hydrated.has(fullKey)) return Promise.resolve();
+  const existing = hydrating.get(fullKey);
   if (existing) return existing;
 
   const task = (async () => {
     try {
-      const raw = await get<StoredProjectDraft | ProjectData>(dbKey(key));
-      if (dirtyBeforeHydrate.has(key)) return;
+      const raw = await get<StoredProjectDraft | ProjectData>(fullKey);
+      if (dirtyBeforeHydrate.has(fullKey)) return;
 
       let loaded: ProjectData | null = null;
       if (raw && typeof raw === 'object' && 'data' in raw && raw.version === DRAFT_VERSION) {
@@ -95,50 +96,50 @@ function hydrateKey(key: BuilderKey): Promise<void> {
       }
 
       if (loaded) {
-        store.set(key, loaded);
+        store.set(fullKey, loaded);
         notify();
       }
     } catch (err) {
-      console.warn(`[projectStore] Gagal memuat draft ${key} dari IndexedDB:`, err);
+      console.warn(`[projectStore] Gagal memuat draft ${fullKey} dari IndexedDB:`, err);
     } finally {
-      hydrated.add(key);
-      hydrating.delete(key);
+      hydrated.add(fullKey);
+      hydrating.delete(fullKey);
     }
   })();
 
-  hydrating.set(key, task);
+  hydrating.set(fullKey, task);
   return task;
 }
 
-function writeDraft(key: BuilderKey, data: ProjectData) {
+function writeDraft(fullKey: string, data: ProjectData) {
   const payload: StoredProjectDraft = {
     version: DRAFT_VERSION,
     updatedAt: Date.now(),
     data,
   };
-  set(dbKey(key), payload).catch((err) => {
-    console.warn(`[projectStore] Gagal menyimpan draft ${key} ke IndexedDB:`, err);
+  set(fullKey, payload).catch((err) => {
+    console.warn(`[projectStore] Gagal menyimpan draft ${fullKey} ke IndexedDB:`, err);
   });
 }
 
-function scheduleSave(key: BuilderKey, data: ProjectData) {
-  const prevTimer = saveTimers.get(key);
+function scheduleSave(fullKey: string, data: ProjectData) {
+  const prevTimer = saveTimers.get(fullKey);
   if (prevTimer) clearTimeout(prevTimer);
 
   const timer = setTimeout(() => {
-    saveTimers.delete(key);
-    writeDraft(key, data);
+    saveTimers.delete(fullKey);
+    writeDraft(fullKey, data);
   }, SAVE_DEBOUNCE_MS);
 
-  saveTimers.set(key, timer);
+  saveTimers.set(fullKey, timer);
 }
 
 function flushPendingSaves() {
-  for (const [key, timer] of saveTimers.entries()) {
+  for (const [fullKey, timer] of saveTimers.entries()) {
     clearTimeout(timer);
-    saveTimers.delete(key);
-    const data = store.get(key);
-    if (data) writeDraft(key, data);
+    saveTimers.delete(fullKey);
+    const data = store.get(fullKey);
+    if (data) writeDraft(fullKey, data);
   }
 }
 
@@ -149,23 +150,24 @@ if (typeof window !== 'undefined') {
   });
 }
 
-function cancelSave(key: BuilderKey) {
-  const timer = saveTimers.get(key);
+function cancelSave(fullKey: string) {
+  const timer = saveTimers.get(fullKey);
   if (timer) {
     clearTimeout(timer);
-    saveTimers.delete(key);
+    saveTimers.delete(fullKey);
   }
 }
 
 /** Hapus data proyek (mis. untuk memulai proyek baru). */
-export function clearSharedProject(builder?: BuilderKey) {
+export function clearSharedProject(builder?: BuilderKey, draftId?: string) {
   const keys: BuilderKey[] = builder ? [builder] : ['lact', 'baut'];
-  for (const key of keys) {
-    dirtyBeforeHydrate.add(key);
-    cancelSave(key);
-    store.delete(key);
-    del(dbKey(key)).catch((err) => {
-      console.warn(`[projectStore] Gagal menghapus draft ${key} dari IndexedDB:`, err);
+  for (const b of keys) {
+    const fullKey = makeDraftKey(b, 'project', draftId ?? getActiveDraftId(b));
+    dirtyBeforeHydrate.add(fullKey);
+    cancelSave(fullKey);
+    store.delete(fullKey);
+    del(fullKey).catch((err) => {
+      console.warn(`[projectStore] Gagal menghapus draft ${fullKey} dari IndexedDB:`, err);
     });
   }
   notify();
@@ -174,24 +176,26 @@ export function clearSharedProject(builder?: BuilderKey) {
 // `_initial` hanya menjaga bentuk pemanggilan sama dengan useState(emptyProject).
 export function useSharedProject(_initial?: ProjectData): [ProjectData, (u: Updater) => void] {
   const { pathname } = useLocation();
-  const key = keyFromPath(pathname);
+  const builder = builderFromPath(pathname);
+  const draftId = useActiveDraftId(builder);
+  const fullKey = makeDraftKey(builder, 'project', draftId);
 
   useEffect(() => {
-    void hydrateKey(key);
-  }, [key]);
+    void hydrateKey(fullKey);
+  }, [fullKey]);
 
-  const project = useSyncExternalStore(subscribe, () => store.get(key) ?? EMPTY);
+  const project = useSyncExternalStore(subscribe, () => store.get(fullKey) ?? EMPTY);
 
   const setProject = useCallback(
     (u: Updater) => {
-      dirtyBeforeHydrate.add(key);
-      const prev = store.get(key) ?? EMPTY;
+      dirtyBeforeHydrate.add(fullKey);
+      const prev = store.get(fullKey) ?? EMPTY;
       const next = typeof u === 'function' ? u(prev) : u;
-      store.set(key, next);
+      store.set(fullKey, next);
       notify();
-      scheduleSave(key, next);
+      scheduleSave(fullKey, next);
     },
-    [key]
+    [fullKey]
   );
 
   return [project, setProject];

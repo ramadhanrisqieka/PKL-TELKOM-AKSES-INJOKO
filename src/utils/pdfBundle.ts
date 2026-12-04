@@ -11,6 +11,7 @@ import { del, get, keys, set } from 'idb-keyval';
 import html2canvas from 'html2canvas';
 import { PDFDocument } from 'pdf-lib';
 import { findOriginal, installOriginalsTracker, whenTrackerIdle } from './originalsTracker';
+import { DEFAULT_DRAFT_ID, getActiveDraftId, type BuilderKey } from './draftStore';
 
 installOriginalsTracker();
 
@@ -69,6 +70,12 @@ let version = 0;
 
 const BUNDLE_DB_PREFIX = 'draft:bundle:';
 const BUNDLE_DRAFT_VERSION = 1;
+
+function resolveScope(builderId: string, draftId?: string): string {
+  const b: BuilderKey = builderId.startsWith('baut') ? 'baut' : 'lact';
+  const d = draftId ?? getActiveDraftId(b);
+  return d === DEFAULT_DRAFT_ID ? builderId : `${builderId}::${d}`;
+}
 
 interface StoredBundleDraft {
   version: number;
@@ -156,71 +163,79 @@ export function useBundleVersion(): number {
 }
 
 export function isSectionSaved(builderId: string, mode: string): boolean {
-  return bundles.get(builderId)?.has(mode) ?? false;
+  const scope = resolveScope(builderId);
+  return bundles.get(scope)?.has(mode) ?? false;
 }
 
 export function getSectionPageCount(builderId: string, mode: string): number {
-  return bundles.get(builderId)?.get(mode)?.pages.length ?? 0;
+  const scope = resolveScope(builderId);
+  return bundles.get(scope)?.get(mode)?.pages.length ?? 0;
 }
 
 export function removeSection(builderId: string, mode: string) {
-  dirtyBuilders.add(builderId);
-  bundles.get(builderId)?.delete(mode);
-  persistBundle(builderId);
+  const scope = resolveScope(builderId);
+  dirtyBuilders.add(scope);
+  bundles.get(scope)?.delete(mode);
+  persistBundle(scope);
   emit();
 }
 
-export function clearBundle(builderId: string) {
-  dirtyBuilders.add(builderId);
-  const timer = nameTimers.get(builderId);
+export function clearBundle(builderId: string, draftId?: string) {
+  const scope = resolveScope(builderId, draftId);
+  dirtyBuilders.add(scope);
+  const timer = nameTimers.get(scope);
   if (timer) {
     clearTimeout(timer);
-    nameTimers.delete(builderId);
+    nameTimers.delete(scope);
   }
-  bundles.delete(builderId);
-  fileLabels.delete(builderId);
-  bundleNames.delete(builderId);
-  del(`${BUNDLE_DB_PREFIX}${builderId}`).catch((err) => {
-    console.warn(`[pdfBundle] Gagal menghapus draft bundle ${builderId}:`, err);
+  bundles.delete(scope);
+  fileLabels.delete(scope);
+  bundleNames.delete(scope);
+  del(`${BUNDLE_DB_PREFIX}${scope}`).catch((err) => {
+    console.warn(`[pdfBundle] Gagal menghapus draft bundle ${scope}:`, err);
   });
   emit();
 }
 
 export function getBundleName(builderId: string): string {
-  return bundleNames.get(builderId) ?? '';
+  const scope = resolveScope(builderId);
+  return bundleNames.get(scope) ?? '';
 }
 
 export function setBundleName(builderId: string, name: string) {
-  dirtyBuilders.add(builderId);
-  if (name) bundleNames.set(builderId, name);
-  else bundleNames.delete(builderId);
+  const scope = resolveScope(builderId);
+  dirtyBuilders.add(scope);
+  if (name) bundleNames.set(scope, name);
+  else bundleNames.delete(scope);
 
-  const prev = nameTimers.get(builderId);
+  const prev = nameTimers.get(scope);
   if (prev) clearTimeout(prev);
   nameTimers.set(
-    builderId,
+    scope,
     setTimeout(() => {
-      nameTimers.delete(builderId);
-      persistBundle(builderId);
+      nameTimers.delete(scope);
+      persistBundle(scope);
     }, 500)
   );
 }
 
 export function saveSection(builderId: string, mode: string, pages: BundlePage[], fileLabel?: string) {
-  dirtyBuilders.add(builderId);
-  let m = bundles.get(builderId);
+  const scope = resolveScope(builderId);
+  dirtyBuilders.add(scope);
+  let m = bundles.get(scope);
   if (!m) {
     m = new Map();
-    bundles.set(builderId, m);
+    bundles.set(scope, m);
   }
   m.set(mode, { pages, savedAt: Date.now() });
-  if (fileLabel) fileLabels.set(builderId, fileLabel);
-  persistBundle(builderId);
+  if (fileLabel) fileLabels.set(scope, fileLabel);
+  persistBundle(scope);
   emit();
 }
 
 export function getFileLabel(builderId: string): string {
-  return fileLabels.get(builderId) ?? '';
+  const scope = resolveScope(builderId);
+  return fileLabels.get(scope) ?? '';
 }
 
 /** Ambil nama lokasi dari tabel info proyek di halaman yang sedang tampil (untuk nama file). */
@@ -390,7 +405,8 @@ export async function mergeBundleToPdf(
   orderedModes: string[],
   fileName: string
 ): Promise<number> {
-  const m = bundles.get(builderId);
+  const scope = resolveScope(builderId);
+  const m = bundles.get(scope);
   if (!m || m.size === 0) throw new Error('Paket masih kosong');
 
   const outPdf = await PDFDocument.create();
