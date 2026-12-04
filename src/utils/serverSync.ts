@@ -1,7 +1,11 @@
+import { clearSharedProject } from './projectStore';
+import { clearBundle } from './pdfBundle';
 import { get, keys, set } from 'idb-keyval';
 import {
   BuilderKey,
   makeDraftKey,
+  clearBuilderDraft,
+  createNewDraftId,
   setActiveDraftId,
 } from './draftStore';
 import {
@@ -546,4 +550,20 @@ export async function pushProjectToServer(
   };
   setActiveServerMeta(builder, nextMeta);
   return nextMeta;
+}
+
+export async function purgeLocalServerProject(projectId: number): Promise<void> {
+  const draftId = 'server-' + projectId;
+  const builders: BuilderKey[] = ['lact', 'baut'];
+  for (let i = 0; i < builders.length; i++) {
+    const b = builders[i];
+    const meta = getActiveServerMeta(b);
+    if (meta && meta.projectId === projectId) {
+      setActiveServerMeta(b, null);
+    }
+    clearSharedProject(b, draftId);
+    clearBundle(b + '-builder', draftId);
+    await clearBuilderDraft(b, draftId);
+    setActiveDraftId(b, createNewDraftId());
+  }
 }

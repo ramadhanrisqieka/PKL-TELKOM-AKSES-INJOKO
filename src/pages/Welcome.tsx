@@ -4,12 +4,21 @@ import MainLayout from '../components/MainLayout';
 import '../assets/vars_Welcome.css';
 import {
   clearBuilderDraft,
-  createNewDraftId,
   getBuilderDraftSummaries,
   setActiveDraftId,
   type BuilderDraftSummary,
   type BuilderKey,
 } from '../utils/draftStore';
+import {
+  createProject,
+  deleteProject,
+  listProjects,
+  type ProjectSummary,
+} from '../utils/apiClient';
+import {
+  pullProjectFromServer,
+  purgeLocalServerProject,
+} from '../utils/serverSync';
 import { clearSharedProject } from '../utils/projectStore';
 import { clearBundle } from '../utils/pdfBundle';
 import { showToast } from '../utils/uiFeedback';
@@ -35,9 +44,12 @@ const quickActions = [
   },
 ];
 
-const formatDraftTime = (ts: number) => {
-  if (!ts) return 'Tersimpan di browser';
-  return new Date(ts).toLocaleString('id-ID', {
+const formatServerTime = (iso: string) => {
+  if (!iso) return '-';
+  const normalized = iso.includes('T') ? iso : iso.replace(' ', 'T') + 'Z';
+  const d = new Date(normalized);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString('id-ID', {
     day: '2-digit',
     month: 'short',
     year: 'numeric',
@@ -48,45 +60,111 @@ const formatDraftTime = (ts: number) => {
 
 const Welcome: React.FC = () => {
   const navigate = useNavigate();
-  const [drafts, setDrafts] = useState<BuilderDraftSummary[]>([]);
+  const [serverProjects, setServerProjects] = useState<ProjectSummary[]>([]);
+  const [localDrafts, setLocalDrafts] = useState<BuilderDraftSummary[]>([]);
+  const [loadingProjects, setLoadingProjects] = useState(true);
+  const [busyId, setBusyId] = useState<number | null>(null);
 
-  const loadDrafts = useCallback(async () => {
+  const loadAll = useCallback(async () => {
+    setLoadingProjects(true);
     try {
-      const list = await getBuilderDraftSummaries();
-      setDrafts(list.filter((d) => d.hasDraft));
+      const [projects, drafts] = await Promise.all([
+        listProjects(),
+        getBuilderDraftSummaries(),
+      ]);
+      setServerProjects(projects);
+      setLocalDrafts(drafts.filter((d) => d.hasDraft && !d.draftId.startsWith('server-')));
     } catch (err) {
-      console.warn('[Welcome] Gagal memuat ringkasan draft:', err);
+      const status = (err as { status?: number }).status;
+      if (status === 401) {
+        navigate('/login', { replace: true });
+        return;
+      }
+      console.warn('[Welcome] Gagal memuat proyek server:', err);
+    } finally {
+      setLoadingProjects(false);
     }
-  }, []);
+  }, [navigate]);
 
   useEffect(() => {
-    void loadDrafts();
-  }, [loadDrafts]);
+    void loadAll();
+    const onSync = () => void loadAll();
+    window.addEventListener('verita-server-projects-changed', onSync);
+    return () => window.removeEventListener('verita-server-projects-changed', onSync);
+  }, [loadAll]);
 
-  const handleDeleteDraft = async (builder: BuilderKey, draftId: string) => {
-    const label = builder.toUpperCase();
-    if (!window.confirm(`Hapus draft ${label} ini dari browser?`)) return;
+  const handleCreateServerProject = async () => {
+    const nama = window.prompt('Masukkan nama proyek baru di server:');
+    if (!nama || !nama.trim()) return;
+    setBusyId(-1);
+    try {
+      const created = await createProject({ proyek: nama.trim() });
+      await pullProjectFromServer('lact', created.id);
+      window.dispatchEvent(new Event('verita-server-projects-changed'));
+      showToast('Proyek "' + created.proyek + '" berhasil dibuat.', 'success');
+      navigate('/lact?mode=cover');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal membuat proyek';
+      showToast(msg, 'error');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleOpenServerProject = async (builder: BuilderKey, project: ProjectSummary) => {
+    setBusyId(project.id);
+    try {
+      await pullProjectFromServer(builder, project.id);
+      showToast('Proyek "' + project.proyek + '" dimuat dari server.', 'success');
+      navigate(builder === 'baut' ? '/baut?mode=cover' : '/lact?mode=cover');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal memuat proyek dari server';
+      showToast(msg, 'error');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDeleteServerProject = async (project: ProjectSummary) => {
+    const ok = window.confirm(
+      'Hapus permanen proyek "#' +
+        project.id +
+        ' - ' +
+        project.proyek +
+        '" beserta seluruh foto dan dokumennya dari server? Tindakan ini tidak bisa dibatalkan.'
+    );
+    if (!ok) return;
+    setBusyId(project.id);
+    try {
+      await deleteProject(project.id);
+      clearSharedProject('lact', 'server-' + project.id);
+      clearSharedProject('baut', 'server-' + project.id);
+      clearBundle('lact-builder', 'server-' + project.id);
+      clearBundle('baut-builder', 'server-' + project.id);
+      await purgeLocalServerProject(project.id);
+      await loadAll();
+      window.dispatchEvent(new Event('verita-server-projects-changed'));
+      showToast('Proyek "' + project.proyek + '" berhasil dihapus dari server.', 'success');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal menghapus proyek dari server';
+      showToast(msg, 'error');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDeleteLocalDraft = async (builder: BuilderKey, draftId: string) => {
+    if (!window.confirm('Hapus draft lokal ini dari browser?')) return;
     clearSharedProject(builder, draftId);
-    clearBundle(`${builder}-builder`, draftId);
+    clearBundle(builder + '-builder', draftId);
     await clearBuilderDraft(builder, draftId);
-    await loadDrafts();
-    showToast(`Draft ${label} berhasil dihapus.`, 'success');
-  };
-
-  const handleOpenDraft = (builder: BuilderKey, draftId: string) => {
-    setActiveDraftId(builder, draftId);
-    navigate(builder === 'baut' ? '/baut?mode=cover' : '/lact?mode=cover');
-  };
-
-  const handleCreateNewDraft = (builder: BuilderKey) => {
-    setActiveDraftId(builder, createNewDraftId());
-    navigate(builder === 'baut' ? '/baut?mode=cover' : '/lact?mode=cover');
+    await loadAll();
+    showToast('Draft lokal dihapus.', 'success');
   };
 
   return (
     <MainLayout activeMenu="welcome" pageTitle="Welcome">
       <div className="lw-wrapper">
-        {/* Latar grid tipis + radial glow ala Linear versi terang */}
         <div className="lw-bg-grid" aria-hidden="true" />
         <div className="lw-bg-glow" aria-hidden="true" />
 
@@ -114,8 +192,8 @@ const Welcome: React.FC = () => {
           </h1>
 
           <p className="lw-desc lw-reveal lw-d4">
-            Isi data proyek, unggah foto di setiap template evidence, lalu gabungkan dan unduh
-            hasilnya sebagai satu paket PDF terkompresi langsung dari browser.
+            Seluruh proyek tersinkronisasi otomatis ke server kantor sehingga tim dapat
+            melanjutkan pekerjaan dari laptop mana saja.
           </p>
 
           <div className="lw-cta-group lw-reveal lw-d5">
@@ -136,77 +214,142 @@ const Welcome: React.FC = () => {
           </div>
         </div>
 
-        {drafts.length > 0 && (
-          <div style={{ width: '100%', maxWidth: 960, marginBottom: 20 }}>
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 12,
-                flexWrap: 'wrap',
-                marginBottom: 12,
-              }}
-            >
-              <strong style={{ fontSize: 15 }}>Draft Tersimpan ({drafts.length})</strong>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  className="lw-btn lw-btn-secondary"
-                  style={{ padding: '6px 12px', fontSize: 13 }}
-                  onClick={() => handleCreateNewDraft('lact')}
-                >
-                  + Draft LACT Baru
-                </button>
-                <button
-                  type="button"
-                  className="lw-btn lw-btn-secondary"
-                  style={{ padding: '6px 12px', fontSize: 13 }}
-                  onClick={() => handleCreateNewDraft('baut')}
-                >
-                  + Draft BAUT Baru
-                </button>
-              </div>
+        <div style={{ width: '100%', maxWidth: 960, marginBottom: 24 }}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+              flexWrap: 'wrap',
+              marginBottom: 12,
+            }}
+          >
+            <strong style={{ fontSize: 15 }}>
+              Proyek Tersimpan di Server ({serverProjects.length})
+            </strong>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="lw-btn lw-btn-secondary"
+                style={{ padding: '6px 12px', fontSize: 13 }}
+                disabled={loadingProjects}
+                onClick={() => void loadAll()}
+              >
+                {loadingProjects ? 'Memuat...' : 'Segarkan Daftar'}
+              </button>
+              <button
+                type="button"
+                className="lw-btn lw-btn-primary"
+                style={{ padding: '6px 14px', fontSize: 13 }}
+                disabled={busyId !== null}
+                onClick={() => void handleCreateServerProject()}
+              >
+                + Proyek Server Baru
+              </button>
             </div>
+          </div>
+
+          {serverProjects.length === 0 && !loadingProjects ? (
+            <div className="lw-card" style={{ cursor: 'default', textAlign: 'center', padding: 24 }}>
+              <p className="lw-card-desc">
+                Belum ada proyek di server. Klik <strong>+ Proyek Server Baru</strong> untuk memulai.
+              </p>
+            </div>
+          ) : (
             <div className="lw-cards lw-reveal lw-d6">
-              {drafts.map((d) => {
-                const label = d.builder.toUpperCase();
-                const title = d.projectName || d.lokasi || `Draft ${label} Tersimpan`;
-                const meta = [
-                  d.district ? `District ${d.district}` : null,
-                  `${d.savedParts} bagian tersimpan`,
-                  formatDraftTime(d.updatedAt),
+              {serverProjects.map((p) => {
+                const isBusy = busyId === p.id;
+                const metaInfo = [
+                  p.district ? 'District ' + p.district : null,
+                  p.lokasi ? p.lokasi : null,
+                  'Update: ' + (p.updated_by || '-'),
+                  formatServerTime(p.updated_at),
                 ]
                   .filter(Boolean)
                   .join(' • ');
 
                 return (
-                  <div key={`${d.builder}:${d.draftId}`} className="lw-card" style={{ cursor: 'default' }}>
+                  <div key={p.id} className="lw-card" style={{ cursor: 'default' }}>
                     <div className="lw-card-top">
                       <span className="lw-card-badge">
-                        Draft {label}
-                        {d.isActive ? ' • Aktif' : ''}
+                        #{p.id} • Server v{p.version}
                       </span>
-                      <span className="lw-card-arrow">↺</span>
+                      <span className="lw-card-arrow">☁</span>
                     </div>
-                    <h3 className="lw-card-title">{title}</h3>
-                    <p className="lw-card-desc">{meta}</p>
+                    <h3 className="lw-card-title">{p.proyek}</h3>
+                    <p className="lw-card-desc">{metaInfo}</p>
                     <div style={{ display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap' }}>
                       <button
                         type="button"
                         className="lw-btn lw-btn-primary"
-                        style={{ padding: '8px 14px', fontSize: 13 }}
-                        onClick={() => handleOpenDraft(d.builder, d.draftId)}
+                        style={{ padding: '8px 12px', fontSize: 13 }}
+                        disabled={isBusy}
+                        onClick={() => void handleOpenServerProject('lact', p)}
                       >
-                        Lanjutkan Edit <span className="lw-arrow">→</span>
+                        {isBusy ? 'Memuat...' : 'Edit LACT'}
                       </button>
                       <button
                         type="button"
                         className="lw-btn lw-btn-secondary"
-                        style={{ padding: '8px 14px', fontSize: 13 }}
-                        onClick={() => void handleDeleteDraft(d.builder, d.draftId)}
+                        style={{ padding: '8px 12px', fontSize: 13 }}
+                        disabled={isBusy}
+                        onClick={() => void handleOpenServerProject('baut', p)}
                       >
-                        Hapus Draft
+                        Edit BAUT
+                      </button>
+                      <button
+                        type="button"
+                        className="lw-btn lw-btn-secondary"
+                        style={{ padding: '8px 12px', fontSize: 13, color: '#dc2626' }}
+                        disabled={isBusy}
+                        onClick={() => void handleDeleteServerProject(p)}
+                      >
+                        Hapus Proyek
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {localDrafts.length > 0 && (
+          <div style={{ width: '100%', maxWidth: 960, marginBottom: 20 }}>
+            <div style={{ marginBottom: 10 }}>
+              <strong style={{ fontSize: 14, color: '#64748b' }}>
+                Draft Lokal Browser ({localDrafts.length})
+              </strong>
+            </div>
+            <div className="lw-cards">
+              {localDrafts.map((d) => {
+                const label = d.builder.toUpperCase();
+                return (
+                  <div key={d.builder + ':' + d.draftId} className="lw-card" style={{ cursor: 'default' }}>
+                    <div className="lw-card-top">
+                      <span className="lw-card-badge">Lokal {label}</span>
+                    </div>
+                    <h3 className="lw-card-title">{d.projectName || 'Draft ' + label}</h3>
+                    <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+                      <button
+                        type="button"
+                        className="lw-btn lw-btn-secondary"
+                        style={{ padding: '6px 12px', fontSize: 12 }}
+                        onClick={() => {
+                          setActiveDraftId(d.builder, d.draftId);
+                          navigate(d.builder === 'baut' ? '/baut?mode=cover' : '/lact?mode=cover');
+                        }}
+                      >
+                        Buka
+                      </button>
+                      <button
+                        type="button"
+                        className="lw-btn lw-btn-secondary"
+                        style={{ padding: '6px 12px', fontSize: 12 }}
+                        onClick={() => void handleDeleteLocalDraft(d.builder, d.draftId)}
+                      >
+                        Hapus Lokal
                       </button>
                     </div>
                   </div>

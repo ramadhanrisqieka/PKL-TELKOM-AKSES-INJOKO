@@ -183,3 +183,33 @@ export async function fetchProtectedFileBlob(attachmentId: number): Promise<Blob
 export async function deleteServerFile(attachmentId: number): Promise<void> {
   await apiFetch('/api/files/' + attachmentId, { method: 'DELETE' });
 }
+
+export async function deleteProject(id: number): Promise<void> {
+  await apiFetch('/api/projects/' + id, { method: 'DELETE' });
+}
+
+export interface OnlineMember {
+  userId: number;
+  nama_lengkap: string;
+  role: string;
+  projectId: number | null;
+  projectName: string;
+  activity: string;
+  lastSeen: number;
+}
+
+export async function sendPresenceHeartbeat(payload: {
+  projectId: number | null;
+  projectName: string;
+  activity: string;
+}): Promise<OnlineMember[]> {
+  const res = await apiFetch<{ online: OnlineMember[] }>('/api/presence/heartbeat', {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  });
+  return res.online;
+}
+
+export async function sendPresenceLeave(): Promise<void> {
+  await apiFetch('/api/presence/leave', { method: 'POST' }).catch(() => {});
+}
