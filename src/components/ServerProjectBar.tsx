@@ -1,22 +1,26 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { builderFromPath, createNewDraftId, setActiveDraftId } from '../utils/draftStore';
 import {
   clearAuthSession,
   createProject,
+  getProjectLogs,
   getStoredUser,
   listProjects,
   OnlineMember,
+  ProjectLog,
   ProjectSummary,
   sendPresenceHeartbeat,
   sendPresenceLeave,
 } from '../utils/apiClient';
 import {
   getActiveServerMeta,
+  getAutoSyncStatus,
   pullProjectFromServer,
   purgeLocalServerProject,
   pushProjectToServer,
   ServerProjectMeta,
+  subscribeAutoSync,
 } from '../utils/serverSync';
 import { showToast } from '../utils/uiFeedback';
 
@@ -53,6 +57,19 @@ function describeCurrentActivity(pathname: string, search: string): string {
   return prefix + ' • ' + detail;
 }
 
+function formatLogTime(iso: string): string {
+  if (!iso) return '-';
+  const normalized = iso.includes('T') ? iso : iso.replace(' ', 'T') + 'Z';
+  const d = new Date(normalized);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString('id-ID', {
+    day: '2-digit',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
 export default function ServerProjectBar() {
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
@@ -62,11 +79,23 @@ export default function ServerProjectBar() {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [meta, setMeta] = useState<ServerProjectMeta | null>(() => getActiveServerMeta(builder));
   const [onlineUsers, setOnlineUsers] = useState<OnlineMember[]>([]);
+  const [logs, setLogs] = useState<ProjectLog[]>([]);
+  const [showLogs, setShowLogs] = useState(false);
   const [busy, setBusy] = useState(false);
+  const syncStatus = useSyncExternalStore(subscribeAutoSync, getAutoSyncStatus);
 
   useEffect(() => {
     setMeta(getActiveServerMeta(builder));
   }, [builder]);
+
+  const loadLogs = useCallback(async (projectId: number) => {
+    try {
+      const items = await getProjectLogs(projectId);
+      setLogs(items);
+    } catch {
+      // Abaikan error sementara
+    }
+  }, []);
 
   const refreshList = useCallback(async () => {
     try {
@@ -77,9 +106,20 @@ export default function ServerProjectBar() {
       if (current && !items.some((p) => p.id === current.projectId)) {
         await purgeLocalServerProject(current.projectId);
         setMeta(null);
+        setShowLogs(false);
         showToast('Proyek "' + current.proyek + '" telah dihapus dari server.', 'info');
         window.location.reload();
         return;
+      }
+
+      if (current) {
+        const latest = items.find((p) => p.id === current.projectId);
+        if (latest && latest.version !== current.version) {
+          showToast("Proyek diperbarui oleh " + (latest.updated_by || "tim") + " (v" + latest.version + "). Klik Muat Ulang sebelum menyimpan.", "info");
+        }
+        if (showLogs) {
+          void loadLogs(current.projectId);
+        }
       }
 
       if (!current) {
@@ -103,7 +143,7 @@ export default function ServerProjectBar() {
         navigate('/login', { replace: true });
       }
     }
-  }, [builder, navigate]);
+  }, [builder, navigate, showLogs, loadLogs]);
 
   useEffect(() => {
     void refreshList();
@@ -118,6 +158,12 @@ export default function ServerProjectBar() {
       window.removeEventListener('focus', onSync);
     };
   }, [builder, refreshList]);
+
+  useEffect(() => {
+    if (showLogs && meta) {
+      void loadLogs(meta.projectId);
+    }
+  }, [showLogs, meta, loadLogs]);
 
   useEffect(() => {
     let cancelled = false;
@@ -228,16 +274,36 @@ export default function ServerProjectBar() {
     navigate('/login', { replace: true });
   }
 
+  const renderAutoStatus = () => {
+    if (syncStatus.state === 'saving' || busy) {
+      return <span className="px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 font-medium text-xs">Menyimpan otomatis...</span>;
+    }
+    if (syncStatus.state === 'pending') {
+      return <span className="px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 font-medium text-xs">Menunggu simpan...</span>;
+    }
+    if (syncStatus.state === 'error') {
+      return (
+        <span
+          title={syncStatus.errorMessage}
+          className="px-2.5 py-1 rounded-full bg-red-50 text-red-700 font-medium text-xs"
+        >
+          Gagal auto-save (klik Simpan)
+        </span>
+      );
+    }
+    return <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 font-medium text-xs">Auto-Save Aktif</span>;
+  };
+
   return (
-    <div className="mb-4 p-3 rounded-xl border border-slate-200 bg-white/90 shadow-sm flex flex-col gap-2 text-sm">
+    <div className="spb-bar mb-4 p-3 rounded-xl border border-slate-200 bg-white/90 shadow-sm flex flex-col gap-2 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-semibold text-slate-700">Proyek Server:</span>
+          <span className="spb-label font-semibold text-slate-700">Proyek Server:</span>
           <select
             value={meta ? String(meta.projectId) : ''}
             onChange={(e) => void handleSelectProject(e.target.value)}
             disabled={busy}
-            className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-800 max-w-xs"
+            className="spb-select px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-800 max-w-xs"
           >
             <option value="">-- Pilih Proyek --</option>
             {projects.map((p) => (
@@ -251,7 +317,7 @@ export default function ServerProjectBar() {
             type="button"
             onClick={() => void handleCreateProject()}
             disabled={busy}
-            className="px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-100 text-slate-700 font-medium"
+            className="spb-btn px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-100 text-slate-700 font-medium"
           >
             + Baru
           </button>
@@ -262,20 +328,28 @@ export default function ServerProjectBar() {
                 type="button"
                 onClick={() => void handlePullLatest()}
                 disabled={busy}
-                className="px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-100 text-slate-700 font-medium"
+                className="spb-btn px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-100 text-slate-700 font-medium"
               >
                 Muat Ulang
               </button>
               <button
                 type="button"
                 onClick={() => void handleSaveServer()}
-                disabled={busy}
+                disabled={busy || syncStatus.state === 'saving'}
                 className="px-3.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white font-semibold disabled:opacity-60"
               >
-                {busy ? 'Menyimpan...' : 'Simpan ke Server'}
+                Simpan Sekarang
               </button>
-              <span className="text-xs text-slate-500">
-                v{meta.version} • Update: {meta.updated_by || '-'}
+              {renderAutoStatus()}
+              <button
+                type="button"
+                onClick={() => setShowLogs((v) => !v)}
+                className="spb-btn px-2.5 py-1 rounded-lg border border-slate-300 hover:bg-slate-100 text-xs text-slate-700 font-medium"
+              >
+                {showLogs ? 'Tutup Riwayat' : 'Riwayat (v' + meta.version + ')'}
+              </button>
+              <span className="spb-muted text-xs text-slate-500">
+                Update: {meta.updated_by || '-'}
               </span>
             </>
           )}
@@ -283,23 +357,53 @@ export default function ServerProjectBar() {
 
         <div className="flex items-center gap-2">
           {user && (
-            <span className="text-xs text-slate-600 font-medium">
+            <span className="spb-label text-xs text-slate-600 font-medium">
               {user.nama_lengkap} ({user.role})
             </span>
           )}
           <button
             type="button"
             onClick={() => void handleLogout()}
-            className="px-2.5 py-1 rounded-lg border border-slate-300 hover:bg-slate-100 text-xs text-slate-600"
+            className="spb-btn px-2.5 py-1 rounded-lg border border-slate-300 hover:bg-slate-100 text-xs text-slate-600"
           >
             Keluar
           </button>
         </div>
       </div>
 
+      {showLogs && meta && (
+        <div className="spb-log-box p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-xs max-h-48 overflow-y-auto">
+          <div className="flex items-center justify-between mb-1.5">
+            <strong className="text-slate-700">Riwayat Perubahan — #{meta.projectId} {meta.proyek}</strong>
+            <button
+              type="button"
+              onClick={() => void loadLogs(meta.projectId)}
+              className="text-blue-600 hover:underline"
+            >
+              Segarkan
+            </button>
+          </div>
+          {logs.length === 0 ? (
+            <p className="text-slate-500">Belum ada catatan perubahan.</p>
+          ) : (
+            <ul className="space-y-1">
+              {logs.map((item) => (
+                <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 text-slate-700 border-b border-slate-100 pb-1">
+                  <span>
+                    {item.version ? <strong className="text-slate-900">v{item.version}</strong> : <span className="text-slate-400">•</span>}{' '}
+                    <strong>{item.user_name}</strong> — {item.action}
+                  </span>
+                  <span className="text-slate-400">{formatLogTime(item.created_at)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
       {onlineUsers.length > 0 && (
-        <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center gap-2 text-xs">
-          <span className="font-semibold text-slate-600">
+        <div className="spb-divider pt-2 border-t border-slate-100 flex flex-wrap items-center gap-2 text-xs">
+          <span className="spb-label font-semibold text-slate-600">
             Sedang Online ({onlineUsers.length}):
           </span>
           {onlineUsers.map((member) => {
@@ -308,7 +412,7 @@ export default function ServerProjectBar() {
             return (
               <span
                 key={member.userId}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-900"
+                className="spb-online-pill inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-900"
               >
                 <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" />
                 <strong>{member.nama_lengkap}{isSelf ? ' (Anda)' : ''}</strong>

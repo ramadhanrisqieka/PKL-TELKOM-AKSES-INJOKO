@@ -406,3 +406,49 @@
   color: #222222;
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.65);
 }
+/* === SERVER PROJECT BAR DARK MODE === */
+[data-theme="dark"] .spb-bar {
+  background: rgba(22, 24, 29, 0.88) !important;
+  border-color: rgba(255, 255, 255, 0.1) !important;
+  color: #e4e4e7 !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45) !important;
+}
+
+[data-theme="dark"] .spb-label {
+  color: #d4d4d8 !important;
+}
+
+[data-theme="dark"] .spb-select,
+[data-theme="dark"] .spb-btn {
+  background: #1e2028 !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+  color: #f4f4f5 !important;
+}
+
+[data-theme="dark"] .spb-btn:hover:not(:disabled) {
+  background: #282b36 !important;
+}
+
+[data-theme="dark"] .spb-muted {
+  color: #a1a1aa !important;
+}
+
+[data-theme="dark"] .spb-divider {
+  border-color: rgba(255, 255, 255, 0.08) !important;
+}
+
+[data-theme="dark"] .spb-online-pill {
+  background: rgba(16, 185, 129, 0.12) !important;
+  border-color: rgba(16, 185, 129, 0.3) !important;
+  color: #a7f3d0 !important;
+}
+
+[data-theme="dark"] .spb-online-pill span {
+  color: #6ee7b7 !important;
+}
+
+[data-theme="dark"] .spb-log-box {
+  background: #14161b !important;
+  border-color: rgba(255, 255, 255, 0.1) !important;
+  color: #d4d4d8 !important;
+}

@@ -27,7 +27,37 @@ export interface ServerProjectMeta {
   updated_at: string;
 }
 
+export type AutoSyncState = 'idle' | 'pending' | 'saving' | 'saved' | 'error';
+
+export interface AutoSyncStatus {
+  state: AutoSyncState;
+  errorMessage?: string;
+}
+
 const ACTIVE_SERVER_PROJECT_PREFIX = 'verita_server_project:';
+
+let autoSyncStatus: AutoSyncStatus = { state: 'idle' };
+const autoSyncListeners = new Set<() => void>();
+const autoSaveTimers = new Map<BuilderKey, ReturnType<typeof setTimeout>>();
+const inFlightBuilders = new Set<BuilderKey>();
+const queuedBuilders = new Set<BuilderKey>();
+let isHydratingFromServer = false;
+
+function notifyAutoSync(next: AutoSyncStatus) {
+  autoSyncStatus = next;
+  autoSyncListeners.forEach((l) => l());
+}
+
+export function getAutoSyncStatus(): AutoSyncStatus {
+  return autoSyncStatus;
+}
+
+export function subscribeAutoSync(listener: () => void): () => void {
+  autoSyncListeners.add(listener);
+  return () => {
+    autoSyncListeners.delete(listener);
+  };
+}
 
 export function getActiveServerMeta(builder: BuilderKey): ServerProjectMeta | null {
   const raw = localStorage.getItem(ACTIVE_SERVER_PROJECT_PREFIX + builder);
@@ -71,207 +101,213 @@ export async function pullProjectFromServer(
   builder: BuilderKey,
   projectId: number
 ): Promise<ServerProjectMeta> {
-  const detail = await getProjectDetail(projectId);
-  const p = detail.project;
-  const draftId = 'server-' + p.id;
-  const fileNameMap = new Map<number, { name: string; mime: string }>();
-  for (let i = 0; i < detail.attachments.length; i++) {
-    const att = detail.attachments[i];
-    fileNameMap.set(att.id, { name: att.original_name, mime: att.mime_type });
-  }
+  isHydratingFromServer = true;
+  try {
+    const detail = await getProjectDetail(projectId);
+    const p = detail.project;
+    const draftId = 'server-' + p.id;
+    const fileNameMap = new Map<number, { name: string; mime: string }>();
+    for (let i = 0; i < detail.attachments.length; i++) {
+      const att = detail.attachments[i];
+      fileNameMap.set(att.id, { name: att.original_name, mime: att.mime_type });
+    }
 
-  await set(
-    makeDraftKey(builder, 'project', draftId),
-    wrapDraft({
-      proyek: p.proyek ? p.proyek : '',
-      kontrak: p.kontrak ? p.kontrak : '',
-      suratPesanan: p.surat_pesanan ? p.surat_pesanan : '',
-      district: p.district ? p.district : '',
-      lokasi: p.lokasi ? p.lokasi : '',
-      pelaksana: p.pelaksana ? p.pelaksana : '',
-    })
-  );
+    await set(
+      makeDraftKey(builder, 'project', draftId),
+      wrapDraft({
+        proyek: p.proyek ? p.proyek : '',
+        kontrak: p.kontrak ? p.kontrak : '',
+        suratPesanan: p.surat_pesanan ? p.surat_pesanan : '',
+        district: p.district ? p.district : '',
+        lokasi: p.lokasi ? p.lokasi : '',
+        pelaksana: p.pelaksana ? p.pelaksana : '',
+      })
+    );
 
-  if (p.cover && Object.keys(p.cover).length > 0) {
-    await set(makeDraftKey(builder, 'cover', draftId), wrapDraft(p.cover));
-  }
-  if (p.daftar_isi && Object.keys(p.daftar_isi).length > 0) {
-    await set(makeDraftKey(builder, 'daftar-isi', draftId), wrapDraft(p.daftar_isi));
-  }
-  if (p.berita_acara && Object.keys(p.berita_acara).length > 0) {
-    await set(makeDraftKey(builder, 'berita-acara', draftId), wrapDraft(p.berita_acara));
-  }
-  if (p.excel_docs && typeof p.excel_docs === 'object') {
-    const docs = p.excel_docs as Record<string, unknown>;
-    const kinds = Object.keys(docs);
-    for (let i = 0; i < kinds.length; i++) {
-      const k = kinds[i];
-      if (docs[k]) {
-        await set(makeDraftKey(builder, 'excel-' + k, draftId), wrapDraft(docs[k]));
+    if (p.cover && Object.keys(p.cover).length > 0) {
+      await set(makeDraftKey(builder, 'cover', draftId), wrapDraft(p.cover));
+    }
+    if (p.daftar_isi && Object.keys(p.daftar_isi).length > 0) {
+      await set(makeDraftKey(builder, 'daftar-isi', draftId), wrapDraft(p.daftar_isi));
+    }
+    if (p.berita_acara && Object.keys(p.berita_acara).length > 0) {
+      await set(makeDraftKey(builder, 'berita-acara', draftId), wrapDraft(p.berita_acara));
+    }
+    if (p.excel_docs && typeof p.excel_docs === 'object') {
+      const docs = p.excel_docs as Record<string, unknown>;
+      const kinds = Object.keys(docs);
+      for (let i = 0; i < kinds.length; i++) {
+        const k = kinds[i];
+        if (docs[k]) {
+          await set(makeDraftKey(builder, 'excel-' + k, draftId), wrapDraft(docs[k]));
+        }
       }
     }
-  }
 
-  const attMeta = (p.attachments_meta ? p.attachments_meta : {}) as Record<string, unknown>;
+    const attMeta = (p.attachments_meta ? p.attachments_meta : {}) as Record<string, unknown>;
 
-  if (attMeta.evidence && typeof attMeta.evidence === 'object') {
-    const ev = attMeta.evidence as {
-      docHeadingByMode?: Record<string, string>;
-      itemsByMode?: Record<string, Array<{ id: string; label: string; attachmentId?: number; fileName?: string; wasCompressed?: boolean }>>;
-    };
-    const restoredByMode: Record<string, unknown[]> = {};
-    const modes = ev.itemsByMode ? Object.keys(ev.itemsByMode) : [];
-    for (let m = 0; m < modes.length; m++) {
-      const slot = modes[m];
-      const list = ev.itemsByMode ? ev.itemsByMode[slot] : [];
-      const restoredList: unknown[] = [];
-      for (let j = 0; j < list.length; j++) {
-        const it = list[j];
+    if (attMeta.evidence && typeof attMeta.evidence === 'object') {
+      const ev = attMeta.evidence as {
+        docHeadingByMode?: Record<string, string>;
+        itemsByMode?: Record<string, Array<{ id: string; label: string; attachmentId?: number; fileName?: string; wasCompressed?: boolean }>>;
+      };
+      const restoredByMode: Record<string, unknown[]> = {};
+      const modes = ev.itemsByMode ? Object.keys(ev.itemsByMode) : [];
+      for (let m = 0; m < modes.length; m++) {
+        const slot = modes[m];
+        const list = ev.itemsByMode ? ev.itemsByMode[slot] : [];
+        const restoredList: unknown[] = [];
+        for (let j = 0; j < list.length; j++) {
+          const it = list[j];
+          if (it.attachmentId) {
+            const info = fileNameMap.get(it.attachmentId);
+            const fname = it.fileName ? it.fileName : (info ? info.name : 'evidence.jpg');
+            const fileObj = await downloadAsFile(it.attachmentId, fname, info ? info.mime : 'image/jpeg');
+            const previewUrl = await compressImage(fileObj);
+            restoredList.push({
+              id: it.id,
+              label: it.label,
+              dataUrl: previewUrl,
+              file: fileObj,
+              wasCompressed: Boolean(it.wasCompressed),
+              serverAttachmentId: it.attachmentId,
+            });
+          }
+        }
+        restoredByMode[slot] = restoredList;
+      }
+      await set(
+        makeDraftKey(builder, 'evidence', draftId),
+        wrapDraft({
+          docHeadingByMode: ev.docHeadingByMode ? ev.docHeadingByMode : {},
+          evidenceItemsByMode: restoredByMode,
+        })
+      );
+    }
+
+    if (attMeta.otdr && typeof attMeta.otdr === 'object') {
+      const otdr = attMeta.otdr as {
+        titleLine1?: string;
+        items?: Array<{ id: string; name: string; attachmentId?: number }>;
+      };
+      const restoredOtdr: unknown[] = [];
+      const oItems = otdr.items ? otdr.items : [];
+      for (let i = 0; i < oItems.length; i++) {
+        const it = oItems[i];
         if (it.attachmentId) {
           const info = fileNameMap.get(it.attachmentId);
-          const fname = it.fileName ? it.fileName : (info ? info.name : 'evidence.jpg');
-          const fileObj = await downloadAsFile(it.attachmentId, fname, info ? info.mime : 'image/jpeg');
+          const fileObj = await downloadAsFile(it.attachmentId, it.name, info ? info.mime : 'image/png');
           const previewUrl = await compressImage(fileObj);
-          restoredList.push({
+          restoredOtdr.push({
             id: it.id,
-            label: it.label,
-            dataUrl: previewUrl,
+            name: it.name,
+            preview: previewUrl,
             file: fileObj,
-            wasCompressed: Boolean(it.wasCompressed),
             serverAttachmentId: it.attachmentId,
           });
         }
       }
-      restoredByMode[slot] = restoredList;
-    }
-    await set(
-      makeDraftKey(builder, 'evidence', draftId),
-      wrapDraft({
-        docHeadingByMode: ev.docHeadingByMode ? ev.docHeadingByMode : {},
-        evidenceItemsByMode: restoredByMode,
-      })
-    );
-  }
-
-  if (attMeta.otdr && typeof attMeta.otdr === 'object') {
-    const otdr = attMeta.otdr as {
-      titleLine1?: string;
-      items?: Array<{ id: string; name: string; attachmentId?: number }>;
-    };
-    const restoredOtdr: unknown[] = [];
-    const oItems = otdr.items ? otdr.items : [];
-    for (let i = 0; i < oItems.length; i++) {
-      const it = oItems[i];
-      if (it.attachmentId) {
-        const info = fileNameMap.get(it.attachmentId);
-        const fileObj = await downloadAsFile(it.attachmentId, it.name, info ? info.mime : 'image/png');
-        const previewUrl = await compressImage(fileObj);
-        restoredOtdr.push({
-          id: it.id,
-          name: it.name,
-          preview: previewUrl,
-          file: fileObj,
-          serverAttachmentId: it.attachmentId,
-        });
-      }
-    }
-    await set(
-      makeDraftKey(builder, 'otdr', draftId),
-      wrapDraft({
-        titleLine1: otdr.titleLine1 ? otdr.titleLine1 : 'LAMPIRAN HASIL UKUR OTDR',
-        items: restoredOtdr,
-      })
-    );
-  }
-
-  if (attMeta.kml && typeof attMeta.kml === 'object') {
-    const kml = attMeta.kml as {
-      docHeading?: string;
-      attachmentId?: number;
-      fileName?: string;
-    };
-    let kmlFile: File | null = null;
-    let kmlPreview: string | null = null;
-    if (kml.attachmentId) {
-      const info = fileNameMap.get(kml.attachmentId);
-      const fname = kml.fileName ? kml.fileName : (info ? info.name : 'kml.jpg');
-      kmlFile = await downloadAsFile(kml.attachmentId, fname, info ? info.mime : 'image/jpeg');
-      kmlPreview = await compressImage(kmlFile);
-    }
-    await set(
-      makeDraftKey(builder, 'kml', draftId),
-      wrapDraft({
-        docHeading: kml.docHeading ? kml.docHeading : 'LAMPIRAN KML',
-        kmlImageFile: kmlFile,
-        kmlImagePreview: kmlPreview,
-        serverAttachmentId: kml.attachmentId,
-      })
-    );
-  }
-
-  if (attMeta.pdf_imports && typeof attMeta.pdf_imports === 'object') {
-    const pdfMap = attMeta.pdf_imports as Record<
-      string,
-      {
-        fileName?: string;
-        items?: Array<{ id: string; name: string; source: string; attachmentId: number; pageIndex: number }>;
-      }
-    >;
-    const draftKeys = Object.keys(pdfMap);
-    for (let k = 0; k < draftKeys.length; k++) {
-      const dKey = draftKeys[k];
-      const entry = pdfMap[dKey];
-      const pItems = entry && entry.items ? entry.items : [];
-      const pdfCache = new Map<number, { bytes: Uint8Array; previews: string[] }>();
-      const restoredPages: unknown[] = [];
-
-      for (let j = 0; j < pItems.length; j++) {
-        const pg = pItems[j];
-        let cached = pdfCache.get(pg.attachmentId);
-        if (!cached) {
-          const pdfFile = await downloadAsFile(pg.attachmentId, pg.source + '.pdf', 'application/pdf');
-          const buf = await pdfFile.arrayBuffer();
-          const previews = await renderPdfToImages(pdfFile, undefined, {
-            trim: false,
-            scale: 2,
-            format: 'jpeg',
-            jpegQuality: 0.88,
-            maxSide: 2200,
-          });
-          cached = { bytes: new Uint8Array(buf), previews: previews };
-          pdfCache.set(pg.attachmentId, cached);
-        }
-        restoredPages.push({
-          id: pg.id,
-          name: pg.name,
-          source: pg.source,
-          preview: cached.previews[pg.pageIndex] ? cached.previews[pg.pageIndex] : '',
-          bytes: cached.bytes,
-          pageIndex: pg.pageIndex,
-          serverAttachmentId: pg.attachmentId,
-        });
-      }
-
       await set(
-        makeDraftKey(builder, dKey, draftId),
+        makeDraftKey(builder, 'otdr', draftId),
         wrapDraft({
-          items: restoredPages,
-          fileName: entry && entry.fileName ? entry.fileName : '',
+          titleLine1: otdr.titleLine1 ? otdr.titleLine1 : 'LAMPIRAN HASIL UKUR OTDR',
+          items: restoredOtdr,
         })
       );
     }
-  }
 
-  const meta: ServerProjectMeta = {
-    projectId: p.id,
-    proyek: p.proyek,
-    version: p.version,
-    updated_by: p.updated_by,
-    updated_at: p.updated_at,
-  };
-  setActiveDraftId(builder, draftId);
-  setActiveServerMeta(builder, meta);
-  return meta;
+    if (attMeta.kml && typeof attMeta.kml === 'object') {
+      const kml = attMeta.kml as {
+        docHeading?: string;
+        attachmentId?: number;
+        fileName?: string;
+      };
+      let kmlFile: File | null = null;
+      let kmlPreview: string | null = null;
+      if (kml.attachmentId) {
+        const info = fileNameMap.get(kml.attachmentId);
+        const fname = kml.fileName ? kml.fileName : (info ? info.name : 'kml.jpg');
+        kmlFile = await downloadAsFile(kml.attachmentId, fname, info ? info.mime : 'image/jpeg');
+        kmlPreview = await compressImage(kmlFile);
+      }
+      await set(
+        makeDraftKey(builder, 'kml', draftId),
+        wrapDraft({
+          docHeading: kml.docHeading ? kml.docHeading : 'LAMPIRAN KML',
+          kmlImageFile: kmlFile,
+          kmlImagePreview: kmlPreview,
+          serverAttachmentId: kml.attachmentId,
+        })
+      );
+    }
+
+    if (attMeta.pdf_imports && typeof attMeta.pdf_imports === 'object') {
+      const pdfMap = attMeta.pdf_imports as Record<
+        string,
+        {
+          fileName?: string;
+          items?: Array<{ id: string; name: string; source: string; attachmentId: number; pageIndex: number }>;
+        }
+      >;
+      const draftKeys = Object.keys(pdfMap);
+      for (let k = 0; k < draftKeys.length; k++) {
+        const dKey = draftKeys[k];
+        const entry = pdfMap[dKey];
+        const pItems = entry && entry.items ? entry.items : [];
+        const pdfCache = new Map<number, { bytes: Uint8Array; previews: string[] }>();
+        const restoredPages: unknown[] = [];
+
+        for (let j = 0; j < pItems.length; j++) {
+          const pg = pItems[j];
+          let cached = pdfCache.get(pg.attachmentId);
+          if (!cached) {
+            const pdfFile = await downloadAsFile(pg.attachmentId, pg.source + '.pdf', 'application/pdf');
+            const buf = await pdfFile.arrayBuffer();
+            const previews = await renderPdfToImages(pdfFile, undefined, {
+              trim: false,
+              scale: 2,
+              format: 'jpeg',
+              jpegQuality: 0.88,
+              maxSide: 2200,
+            });
+            cached = { bytes: new Uint8Array(buf), previews: previews };
+            pdfCache.set(pg.attachmentId, cached);
+          }
+          restoredPages.push({
+            id: pg.id,
+            name: pg.name,
+            source: pg.source,
+            preview: cached.previews[pg.pageIndex] ? cached.previews[pg.pageIndex] : '',
+            bytes: cached.bytes,
+            pageIndex: pg.pageIndex,
+            serverAttachmentId: pg.attachmentId,
+          });
+        }
+
+        await set(
+          makeDraftKey(builder, dKey, draftId),
+          wrapDraft({
+            items: restoredPages,
+            fileName: entry && entry.fileName ? entry.fileName : '',
+          })
+        );
+      }
+    }
+
+    const meta: ServerProjectMeta = {
+      projectId: p.id,
+      proyek: p.proyek,
+      version: p.version,
+      updated_by: p.updated_by,
+      updated_at: p.updated_at,
+    };
+    setActiveDraftId(builder, draftId);
+    setActiveServerMeta(builder, meta);
+    notifyAutoSync({ state: 'saved' });
+    return meta;
+  } finally {
+    isHydratingFromServer = false;
+  }
 }
 
 async function readDraftData(fullKey: string): Promise<Record<string, unknown> | null> {
@@ -550,6 +586,61 @@ export async function pushProjectToServer(
   };
   setActiveServerMeta(builder, nextMeta);
   return nextMeta;
+}
+
+async function runAutoSyncWorker(builder: BuilderKey) {
+  if (inFlightBuilders.has(builder)) {
+    queuedBuilders.add(builder);
+    return;
+  }
+
+  const meta = getActiveServerMeta(builder);
+  if (!meta) return;
+
+  inFlightBuilders.add(builder);
+  notifyAutoSync({ state: 'saving' });
+
+  try {
+    await pushProjectToServer(builder, meta);
+    notifyAutoSync({ state: 'saved' });
+    window.dispatchEvent(new Event('verita-server-projects-changed'));
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Gagal auto-save ke server';
+    notifyAutoSync({ state: 'error', errorMessage: msg });
+  } finally {
+    inFlightBuilders.delete(builder);
+    if (queuedBuilders.has(builder)) {
+      queuedBuilders.delete(builder);
+      void runAutoSyncWorker(builder);
+    }
+  }
+}
+
+export function triggerAutoServerSync(fullDraftKey: string): void {
+  if (isHydratingFromServer) return;
+  if (!fullDraftKey.includes(':slot:server-')) return;
+
+  const builder: BuilderKey | null = fullDraftKey.startsWith('draft:lact:')
+    ? 'lact'
+    : fullDraftKey.startsWith('draft:baut:')
+      ? 'baut'
+      : null;
+  if (!builder) return;
+
+  const meta = getActiveServerMeta(builder);
+  if (!meta) return;
+
+  notifyAutoSync({ state: 'pending' });
+
+  const prev = autoSaveTimers.get(builder);
+  if (prev) clearTimeout(prev);
+
+  const timer = setTimeout(() => {
+    autoSaveTimers.delete(builder);
+    void runAutoSyncWorker(builder);
+  }, 2500);
+
+  autoSaveTimers.set(builder, timer);
 }
 
 export async function purgeLocalServerProject(projectId: number): Promise<void> {

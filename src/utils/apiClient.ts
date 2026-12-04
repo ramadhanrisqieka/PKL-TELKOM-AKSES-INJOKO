@@ -213,3 +213,16 @@ export async function sendPresenceHeartbeat(payload: {
 export async function sendPresenceLeave(): Promise<void> {
   await apiFetch('/api/presence/leave', { method: 'POST' }).catch(() => {});
 }
+
+export interface ProjectLog {
+  id: number;
+  user_name: string;
+  action: string;
+  version: number | null;
+  created_at: string;
+}
+
+export async function getProjectLogs(projectId: number): Promise<ProjectLog[]> {
+  const res = await apiFetch<{ logs: ProjectLog[] }>('/api/projects/' + projectId + '/logs');
+  return res.logs;
+}

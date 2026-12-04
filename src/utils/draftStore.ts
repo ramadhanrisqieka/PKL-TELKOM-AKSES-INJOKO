@@ -1,3 +1,4 @@
+import { triggerAutoServerSync } from './serverSync';
 /**
  * Helper autosave client-side berbasis IndexedDB (idb-keyval) untuk state per-form.
  *
@@ -129,7 +130,7 @@ function writeDraft(fullKey: string, value: unknown, version: number, serialize?
     updatedAt: Date.now(),
     data,
   };
-  set(fullKey, payload).catch((err) => {
+  set(fullKey, payload).then(() => triggerAutoServerSync(fullKey)).catch((err) => {
     console.warn(`[draftStore] Gagal menyimpan ${fullKey} ke IndexedDB:`, err);
   });
 }

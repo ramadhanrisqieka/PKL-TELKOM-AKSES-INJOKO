@@ -490,3 +490,30 @@
     display: none;
   }
 }
+
+
+/* === AUTO-EXPAND ON HOVER SIDEBAR (DESKTOP) === */
+@media (min-width: 961px) {
+  .layout-wrapper:not(.is-login-mode) .layout-sidebar {
+    transition:
+      width 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+      padding 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .layout-wrapper:not(.is-login-mode) .layout-sidebar.sidebar-collapsed {
+    width: 76px;
+    padding: 22px 12px;
+    overflow-x: hidden;
+  }
+
+  .layout-wrapper:not(.is-login-mode) .layout-sidebar.sidebar-collapsed .nav-item {
+    justify-content: center;
+    padding: 12px 0;
+  }
+
+  .layout-wrapper:not(.is-login-mode) .layout-sidebar.sidebar-collapsed .nav-label,
+  .layout-wrapper:not(.is-login-mode) .layout-sidebar.sidebar-collapsed .nav-chevron,
+  .layout-wrapper:not(.is-login-mode) .layout-sidebar.sidebar-collapsed .sub-menu-container {
+    display: none;
+  }
+}

@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import MainLayout from '../components/MainLayout';
 import '../assets/vars_Welcome.css';
 import {
   clearBuilderDraft,
@@ -163,7 +162,7 @@ const Welcome: React.FC = () => {
   };
 
   return (
-    <MainLayout activeMenu="welcome" pageTitle="Welcome">
+    <>
       <div className="lw-wrapper">
         <div className="lw-bg-grid" aria-hidden="true" />
         <div className="lw-bg-glow" aria-hidden="true" />
@@ -186,15 +185,15 @@ const Welcome: React.FC = () => {
             </div>
           </div>
 
-          <h1 className="lw-title lw-reveal lw-d3">
+          <h1 className="lw-title lw-reveal lw-d3"><span className="verita-blur-mask">
             Susun Dokumen LACT &amp; BAUT <br />
             <span className="lw-title-accent">Lebih Cepat &amp; Terstruktur.</span>
-          </h1>
+          </span></h1>
 
-          <p className="lw-desc lw-reveal lw-d4">
+          <p className="lw-desc lw-reveal lw-d4"><span className="verita-mask-line"><span className="verita-blur-mask delay-1">
             Seluruh proyek tersinkronisasi otomatis ke server kantor sehingga tim dapat
             melanjutkan pekerjaan dari laptop mana saja.
-          </p>
+          </span></span></p>
 
           <div className="lw-cta-group lw-reveal lw-d5">
             <button
@@ -384,7 +383,7 @@ const Welcome: React.FC = () => {
           ))}
         </div>
       </div>
-    </MainLayout>
+    </>
   );
 };
 

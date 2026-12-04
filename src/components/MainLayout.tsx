@@ -5,6 +5,7 @@ import ServerProjectBar from './ServerProjectBar';
 import ToastContainer from './ToastContainer';
 import { isSectionSaved, useBundleVersion } from '../utils/pdfBundle';
 import '../assets/MainLayout.css';
+import '../assets/LoginMorph.css';
 import '../assets/style_Bundle.css';
 import '../assets/dark-mode.css';
 import '../assets/micro-interactions.css';
@@ -13,6 +14,7 @@ interface MainLayoutProps {
   children: React.ReactNode;
   pageTitle: string;
   activeMenu: string;
+  isLoginMode?: boolean;
 }
 
 interface SubMenu {
@@ -52,7 +54,7 @@ const makeEvidenceMenus = (prefix: 'lact' | 'baut'): SubMenu[] =>
 const isExtraEvidenceMode = (mode: string) => /^evidence([3-9]|1[0-2])$/.test(mode);
 
 const menus: MenuItem[] = [
-  { id: 'welcome', label: 'Welcome', href: '/welcome', icon: 'images/mdi-home-variant1.svg' },
+  { id: 'welcome', label: 'Home', href: '/welcome', icon: 'images/mdi-home-variant1.svg' },
   {
     id: 'lact-builder',
     label: 'Tools LACT',
@@ -93,7 +95,34 @@ const menus: MenuItem[] = [
   { id: 'kompres-foto', label: 'Kompres Foto', href: '/kompres-foto', icon: 'images/icon-kompres-foto.svg' },
 ];
 
-export default function MainLayout({ children, pageTitle, activeMenu }: MainLayoutProps) {
+export default function MainLayout({ children, pageTitle, activeMenu, isLoginMode = false }: MainLayoutProps) {
+  const [justLoggedIn, setJustLoggedIn] = useState(false);
+  const asideRef = useRef<HTMLElement | null>(null);
+  const [sidebarHovered, setSidebarHovered] = useState(() => Boolean((window as unknown as { __veritaSidebarHover?: boolean }).__veritaSidebarHover));
+  const [freshLoginHold, setFreshLoginHold] = useState(false);
+
+  useEffect(() => {
+    if (!isLoginMode && sessionStorage.getItem("verita-just-logged-in") === "1") {
+      sessionStorage.removeItem("verita-just-logged-in");
+      setJustLoggedIn(true);
+      setFreshLoginHold(true);
+      const tAnim = window.setTimeout(() => setJustLoggedIn(false), 950);
+      const tHold = window.setTimeout(() => setFreshLoginHold(false), 2400);
+      return () => {
+        window.clearTimeout(tAnim);
+        window.clearTimeout(tHold);
+      };
+    }
+  }, [isLoginMode]);
+
+  useEffect(() => {
+    if (!isLoginMode && asideRef.current && asideRef.current.matches(":hover")) {
+      (window as unknown as { __veritaSidebarHover?: boolean }).__veritaSidebarHover = true;
+      setSidebarHovered(true);
+    }
+  }, [isLoginMode]);
+
+  const isSidebarExpanded = isLoginMode || sidebarHovered || freshLoginHold;
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const currentMode = searchParams.get('mode') ?? 'evidence1';
@@ -163,7 +192,7 @@ export default function MainLayout({ children, pageTitle, activeMenu }: MainLayo
   }, [activeMenu, currentMode]);
 
   return (
-    <div className="layout-wrapper">
+    <div className={`layout-wrapper ${isLoginMode ? "is-login-mode" : ""}`}>
       <header className="layout-header">
         <div className="header-brand">
           <button
@@ -218,7 +247,35 @@ export default function MainLayout({ children, pageTitle, activeMenu }: MainLayo
           onClick={() => setMobileMenuOpen(false)}
         />
 
-        <aside className={`layout-sidebar ${mobileMenuOpen ? 'mobile-open' : ''}`}>
+        <aside
+          ref={asideRef}
+          onMouseEnter={() => {
+            if (!isLoginMode) {
+              (window as unknown as { __veritaSidebarHover?: boolean }).__veritaSidebarHover = true;
+              setSidebarHovered(true);
+            }
+          }}
+          onMouseLeave={() => {
+            if (!isLoginMode) {
+              (window as unknown as { __veritaSidebarHover?: boolean }).__veritaSidebarHover = false;
+              setSidebarHovered(false);
+              setFreshLoginHold(false);
+            }
+          }}
+          className={`layout-sidebar ${mobileMenuOpen ? "mobile-open" : ""} ${justLoggedIn ? "from-login-nav" : ""} ${!isSidebarExpanded ? "sidebar-collapsed" : ""}`}
+        >
+          {isLoginMode ? (
+            <div className="login-sidebar-hero">
+              <h1 className="login-hero-title">
+                <span className="verita-mask-line">
+                  <span className="verita-blur-mask">Welcome Workspace</span>
+                </span>
+                <span className="verita-mask-line">
+                  <span className="verita-blur-mask delay-1">LACT &amp; BAUT</span>
+                </span>
+              </h1>
+            </div>
+          ) : (
           <nav className="sidebar-nav">
             {menus.map((m) => {
               // ---------- Menu biasa (Welcome, Kompres Foto) ----------
@@ -347,6 +404,7 @@ export default function MainLayout({ children, pageTitle, activeMenu }: MainLayo
               );
             })}
           </nav>
+          )}
         </aside>
 
         <main
@@ -354,14 +412,14 @@ export default function MainLayout({ children, pageTitle, activeMenu }: MainLayo
           ref={mainRef}
           onScroll={handleMainScroll}
         >
-          {activeMenu !== 'welcome' && (
+          {!isLoginMode && activeMenu !== 'welcome' && (
             <div className="feature-page-header">
               {current && <img src={asset(current.icon)} alt="" className="feature-page-icon" />}
               <h2 className="feature-page-title">{pageTitle}</h2>
             </div>
           )}
-          <div className="feature-page-content" ref={contentRef}>
-            <ServerProjectBar />
+          <div className={`feature-page-content ${justLoggedIn ? "from-login-content" : ""}`} ref={contentRef}>
+            {!isLoginMode && <ServerProjectBar />}
             <div key={`${activeMenu}-${currentMode}`} className="page-enter">
               {children}
             </div>

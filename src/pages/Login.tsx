@@ -3,19 +3,31 @@ import { useNavigate } from 'react-router-dom';
 import { loginUser } from '../utils/apiClient';
 import { showToast } from '../utils/uiFeedback';
 
+const asset = (p: string) => `${import.meta.env.BASE_URL}${p}`;
+
 export default function Login() {
   const navigate = useNavigate();
+
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [showPass, setShowPass] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [shaking, setShaking] = useState(false);
+
+  function triggerShake() {
+    setShaking(false);
+    requestAnimationFrame(() => setShaking(true));
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!username.trim()) {
+      triggerShake();
       showToast('Username wajib diisi', 'error');
       return;
     }
     if (!password) {
+      triggerShake();
       showToast('Password wajib diisi', 'error');
       return;
     }
@@ -23,65 +35,99 @@ export default function Login() {
     setLoading(true);
     try {
       const user = await loginUser(username.trim(), password);
+      sessionStorage.setItem('verita-just-logged-in', '1');
       showToast('Selamat datang, ' + user.nama_lengkap, 'success');
       navigate('/welcome', { replace: true });
     } catch (err) {
+      setLoading(false);
+      triggerShake();
       const msg = err instanceof Error ? err.message : 'Gagal masuk ke server';
       showToast(msg, 'error');
-    } finally {
-      setLoading(false);
     }
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-100 px-4">
-      <div className="w-full max-w-md bg-white rounded-2xl shadow-lg border border-slate-200 p-8">
-        <div className="flex flex-col items-center mb-6">
-          <img src="/verita-icon.svg" alt="Verita" className="h-12 w-12 mb-3" />
-          <h1 className="text-2xl font-bold text-slate-900">Verita Server</h1>
-          <p className="text-sm text-slate-500 text-center mt-1">
-            Masuk dengan akun tim untuk menyinkronkan dokumen LACT &amp; BAUT
-          </p>
+    <div
+      onAnimationEnd={() => setShaking(false)}
+      className={`lm-form-box ${shaking ? 'is-shaking' : ''}`}
+    >
+      <div className="lm-form-brand">
+        <img src={asset('verita-icon.svg')} alt="Verita" className="w-9 h-9" />
+        <div className="flex flex-col leading-tight">
+          <span className="font-bold text-base">Verita</span>
+          <span className="text-[11px] opacity-60">Evidence &amp; Document Builder</span>
+        </div>
+      </div>
+
+      <div className="mb-5">
+        <h2 className="text-xl font-bold tracking-tight">Masuk ke Workspace</h2>
+        <p className="text-xs opacity-65 mt-1">
+          Autentikasi akun tim untuk melanjutkan.
+        </p>
+      </div>
+
+      <form onSubmit={handleSubmit}>
+        <div className="lm-field">
+          <input
+            id="lm-username"
+            type="text"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            placeholder=" "
+            autoComplete="username"
+            disabled={loading}
+            className="lm-input"
+          />
+          <label htmlFor="lm-username" className="lm-label">
+            Username
+          </label>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">
-              Username
-            </label>
-            <input
-              type="text"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              placeholder="Contoh: admin"
-              autoComplete="username"
-              className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-slate-900 focus:outline-none focus:ring-2 focus:ring-red-600"
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">
-              Password
-            </label>
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Masukkan password"
-              autoComplete="current-password"
-              className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-slate-900 focus:outline-none focus:ring-2 focus:ring-red-600"
-            />
-          </div>
-
-          <button
-            type="submit"
+        <div className="lm-field">
+          <input
+            id="lm-password"
+            type={showPass ? 'text' : 'password'}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder=" "
+            autoComplete="current-password"
             disabled={loading}
-            className="w-full py-2.5 px-4 rounded-lg bg-red-600 hover:bg-red-700 text-white font-semibold transition-colors disabled:opacity-60"
+            className="lm-input"
+          />
+          <label htmlFor="lm-password" className="lm-label">
+            Password
+          </label>
+          <button
+            type="button"
+            tabIndex={-1}
+            onClick={() => setShowPass((v) => !v)}
+            aria-label={showPass ? 'Sembunyikan password' : 'Lihat password'}
+            title={showPass ? 'Sembunyikan password' : 'Lihat password'}
+            className="lm-eye-btn"
           >
-            {loading ? 'Memverifikasi...' : 'Masuk'}
+            {showPass ? (
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
+                <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+                <line x1="1" y1="1" x2="23" y2="23" />
+              </svg>
+            ) : (
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                <circle cx="12" cy="12" r="3" />
+              </svg>
+            )}
           </button>
-        </form>
-      </div>
+        </div>
+
+        <button
+          type="submit"
+          disabled={loading}
+          className="lm-submit-btn"
+        >
+          {loading ? 'Memverifikasi...' : 'Masuk →'}
+        </button>
+      </form>
     </div>
   );
 }
