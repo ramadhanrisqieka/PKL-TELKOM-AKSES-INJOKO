@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import BundleBar from './BundleBar';
+import ServerProjectBar from './ServerProjectBar';
 import ToastContainer from './ToastContainer';
 import { isSectionSaved, useBundleVersion } from '../utils/pdfBundle';
 import '../assets/MainLayout.css';
@@ -360,6 +361,7 @@ export default function MainLayout({ children, pageTitle, activeMenu }: MainLayo
             </div>
           )}
           <div className="feature-page-content" ref={contentRef}>
+            <ServerProjectBar />
             <div key={`${activeMenu}-${currentMode}`} className="page-enter">
               {children}
             </div>
