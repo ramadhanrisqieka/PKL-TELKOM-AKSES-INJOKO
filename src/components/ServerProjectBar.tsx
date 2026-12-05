@@ -348,9 +348,16 @@ export default function ServerProjectBar() {
               >
                 {showLogs ? 'Tutup Riwayat' : 'Riwayat (v' + meta.version + ')'}
               </button>
-              <span className="spb-muted text-xs text-slate-500">
-                Update: {meta.updated_by || '-'}
-              </span>
+              {(() => {
+                const latest = projects.find((p) => p.id === meta.projectId);
+                const by = (latest && latest.updated_by) || meta.updated_by || "-";
+                const at = latest && latest.updated_at ? " • " + formatLogTime(latest.updated_at) : "";
+                return (
+                  <span className="spb-muted text-xs text-slate-500" title="Terakhir disimpan ke server">
+                    Terakhir disimpan: <strong>{by}</strong>{at}
+                  </span>
+                );
+              })()}
             </>
           )}
         </div>
