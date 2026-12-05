@@ -3,11 +3,11 @@ import { HashRouter as Router, Routes, Route, Navigate, Outlet } from 'react-rou
 import Welcome from './pages/Welcome';
 import Login from './pages/Login';
 import MainLayout from './components/MainLayout';
+import KompresFoto from './pages/KompresFoto';
 import { getStoredToken } from './utils/apiClient';
 
 const Lact = lazy(() => import('./pages/Lact'));
 const BuatBaut = lazy(() => import('./pages/BuatBaut'));
-const KompresFoto = lazy(() => import('./pages/KompresFoto'));
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const token = getStoredToken();

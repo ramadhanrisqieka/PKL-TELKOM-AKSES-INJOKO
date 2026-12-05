@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import JSZip from 'jszip';
 import { compressImage, formatBytes, MAX_ORIGINAL_MB } from '../utils/imageCompress';
 import { useFileDrop } from '../utils/useFileDrop';
+import '../assets/style_Evidence.css';
 import '../assets/style_Kompres.css';
 
 interface PhotoCompressorProps {

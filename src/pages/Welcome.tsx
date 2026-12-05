@@ -39,7 +39,7 @@ const quickActions = [
     badge: 'Utility',
     title: 'Kompres Foto',
     desc: 'Perkecil ukuran foto beresolusi besar di browser tanpa menghilangkan watermark koordinat.',
-    href: '/lact?mode=compress',
+    href: '/kompres-foto',
   },
 ];
 
