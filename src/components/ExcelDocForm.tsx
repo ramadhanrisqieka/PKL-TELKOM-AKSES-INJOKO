@@ -77,6 +77,8 @@ const emptyProject: ProjectData = {
 };
 
 const CONTENT_WIDTH = 714;
+const toStringSet = (v: unknown): Set<string> =>
+  v instanceof Set ? v : new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
 const FRAME_HEIGHT_TWO_LINE = 690;
 const FRAME_HEIGHT_ONE_LINE = 722;
 const SIGN_HEIGHT = 250;
@@ -107,7 +109,8 @@ export default function ExcelDocForm({
     image: null as { file: File; preview: string } | null,
     showSign: defaultShowSign,
   }));
-  const { titleLine1, titleLine2, source, workbook, selected, image, showSign } = draft;
+  const { titleLine1, titleLine2, source, workbook, image, showSign } = draft;
+  const selected = useMemo(() => toStringSet(draft.selected), [draft.selected]);
   const {
     tanggalISO,
     nama,
@@ -125,7 +128,7 @@ export default function ExcelDocForm({
   const setSelected = (u: Set<string> | ((prev: Set<string>) => Set<string>)) =>
     setDraft((prev) => ({
       ...prev,
-      selected: typeof u === 'function' ? u(prev.selected) : u,
+      selected: typeof u === 'function' ? u(toStringSet(prev.selected)) : u,
     }));
   const [importLoading, setImportLoading] = useState(false);
   const [importError, setImportError] = useState('');

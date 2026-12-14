@@ -139,7 +139,19 @@ export async function pullProjectFromServer(
       for (let i = 0; i < kinds.length; i++) {
         const k = kinds[i];
         if (docs[k]) {
-          await set(makeDraftKey(builder, 'excel-' + k, draftId), wrapDraft(docs[k]));
+          const rec = docs[k] as Record<string, unknown>;
+          const normalized =
+            rec.selected instanceof Set
+              ? rec
+              : {
+                  ...rec,
+                  selected: new Set(
+                    Array.isArray(rec.selected)
+                      ? rec.selected.filter((x): x is string => typeof x === 'string')
+                      : []
+                  ),
+                };
+          await set(makeDraftKey(builder, 'excel-' + k, draftId), wrapDraft(normalized));
         }
       }
     }
@@ -369,7 +381,9 @@ export async function pushProjectToServer(
     const k = excelKinds[i];
     const exData = await readDraftData(makeDraftKey(builder, 'excel-' + k, draftId));
     if (exData) {
-      excelBundle[k] = exData;
+      const rec = exData as Record<string, unknown>;
+      excelBundle[k] =
+        rec.selected instanceof Set ? { ...rec, selected: Array.from(rec.selected) } : rec;
       hasExcel = true;
     }
   }
@@ -530,7 +544,7 @@ export async function pushProjectToServer(
       }
 
       if (!attId && pg.bytes instanceof Uint8Array) {
-        const pdfBlob = new Blob([pg.bytes], { type: 'application/pdf' });
+        const pdfBlob = new Blob([pg.bytes as BlobPart], { type: 'application/pdf' });
         const pdfFile = new File([pdfBlob], srcName + '.pdf', { type: 'application/pdf' });
         const uploaded = await uploadSlotFiles(currentMeta.projectId, shortKey, [pdfFile]);
         if (uploaded.length > 0) {
