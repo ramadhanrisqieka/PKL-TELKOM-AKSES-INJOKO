@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import MainLayout from './MainLayout';
 import PdfImportPage from './PdfImportPage';
 import { buildPdfFileName } from './ExportOptions';
@@ -26,6 +26,8 @@ interface PdfImportFormProps {
   sectionLabel: string;
   /** Penanda di nama file unduhan (tanpa spasi), mis. "ABD" / "NDE" */
   fileTag: string;
+  /** Slot opsional di atas form (mis. pengalih mode BA Tambah Kurang) */
+  topSlot?: ReactNode;
 }
 
 /** Satu halaman dari PDF yang diimpor: preview untuk layar, bytes+pageIndex untuk ekspor asli. */
@@ -54,6 +56,7 @@ export default function PdfImportForm({
   activeMenu,
   sectionLabel,
   fileTag,
+  topSlot,
 }: PdfImportFormProps) {
   const [project] = useSharedProject();
 
@@ -237,6 +240,7 @@ export default function PdfImportForm({
   return (
     <MainLayout pageTitle={pageTitle} activeMenu={activeMenu}>
       <div className="evidence-form">
+        {topSlot}
         <div className="evidence-heading-field">
           <label htmlFor={inputId}>Impor PDF {sectionLabel}</label>
           <label

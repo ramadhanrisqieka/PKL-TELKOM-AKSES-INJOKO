@@ -120,7 +120,7 @@ export async function renderPdfToImages(
   const { trim = true, scale = RENDER_SCALE, format = 'png', jpegQuality = 0.92, maxSide } = options;
   const data = new Uint8Array(await file.arrayBuffer());
   const port = new PdfWorker();
-  const worker = new pdfjsLib.PDFWorker({ port });
+  const worker = new pdfjsLib.PDFWorker({ port: port as never });
   const loadingTask = pdfjsLib.getDocument({ data, worker });
   const images: string[] = [];
   try {

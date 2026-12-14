@@ -1,8 +1,10 @@
+import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import EvidenceForm from '../components/EvidenceForm';
 import CoverForm from '../components/CoverForm';
 import DaftarIsiForm from '../components/DaftarIsiForm';
 import BeritaAcaraForm from '../components/BeritaAcaraForm';
+import BaTkpForm from '../components/BaTkpForm';
 import OtdrForm from '../components/OtdrForm';
 import KmlForm from '../components/KmlForm';
 import ExcelDocForm from '../components/ExcelDocForm';
@@ -11,6 +13,7 @@ import PdfImportForm from '../components/PdfImportForm';
 export default function BuatBaut() {
   const [searchParams] = useSearchParams();
   const mode = searchParams.get('mode');
+  const [tkpMode, setTkpMode] = useState<'create' | 'import'>('create');
 
   // Tiga menu KHUSUS BAUT (tidak ada di LACT): NDE (setelah Cover), BA Tambah Kurang
   // (setelah BOQ), dan BA ABD (setelah Lampiran KML). Ketiganya import file PDF jadi
@@ -30,6 +33,41 @@ export default function BuatBaut() {
   }
 
   if (mode === 'ba-tambah-kurang') {
+    const modeSwitch = (
+      <div className="evidence-heading-field">
+        <label>Mode BA Tambah Kurang</label>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button
+            type="button"
+            className={tkpMode === 'create' ? 'evidence-submit-btn' : 'evidence-btn-secondary'}
+            style={{ width: 'auto', marginTop: 0, padding: '8px 16px' }}
+            onClick={() => setTkpMode('create')}
+          >
+            Buat BAK TKP
+          </button>
+          <button
+            type="button"
+            className={tkpMode === 'import' ? 'evidence-submit-btn' : 'evidence-btn-secondary'}
+            style={{ width: 'auto', marginTop: 0, padding: '8px 16px' }}
+            onClick={() => setTkpMode('import')}
+          >
+            Import PDF
+          </button>
+        </div>
+      </div>
+    );
+
+    if (tkpMode === 'create') {
+      return (
+        <BaTkpForm
+          docTitle="BAUT"
+          pageTitle="Buat BAUT — BA Tambah Kurang (BAK TKP)"
+          activeMenu="baut-builder"
+          topSlot={modeSwitch}
+        />
+      );
+    }
+
     return (
       <PdfImportForm
         key="ba-tambah-kurang"
@@ -38,6 +76,7 @@ export default function BuatBaut() {
         activeMenu="baut-builder"
         sectionLabel="BA Tambah Kurang"
         fileTag="BA_Tambah_Kurang"
+        topSlot={modeSwitch}
       />
     );
   }
