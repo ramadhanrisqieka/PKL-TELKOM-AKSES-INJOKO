@@ -5,9 +5,7 @@
  * Perlu library pdf.js:  npm install pdfjs-dist@6.2.108
  */
 import * as pdfjsLib from 'pdfjs-dist';
-import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-
-pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+import PdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?worker';
 
 /** Ketajaman render: 1 = 72 dpi. 2.5 cukup tajam untuk tulisan kecil di laporan. */
 const RENDER_SCALE = 2.5;
@@ -121,10 +119,12 @@ export async function renderPdfToImages(
 ): Promise<string[]> {
   const { trim = true, scale = RENDER_SCALE, format = 'png', jpegQuality = 0.92, maxSide } = options;
   const data = new Uint8Array(await file.arrayBuffer());
-  const loadingTask = pdfjsLib.getDocument({ data });
-  const pdf = await loadingTask.promise;
+  const port = new PdfWorker();
+  const worker = new pdfjsLib.PDFWorker({ port });
+  const loadingTask = pdfjsLib.getDocument({ data, worker });
   const images: string[] = [];
   try {
+    const pdf = await loadingTask.promise;
     for (let n = 1; n <= pdf.numPages; n++) {
       const page = await pdf.getPage(n);
 
@@ -151,6 +151,8 @@ export async function renderPdfToImages(
     }
   } finally {
     await loadingTask.destroy();
+    worker.destroy();
+    port.terminate();
   }
   return images;
 }
