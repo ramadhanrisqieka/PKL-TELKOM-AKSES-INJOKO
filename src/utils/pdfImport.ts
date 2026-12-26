@@ -168,11 +168,15 @@ export async function imageFileToSinglePdf(file: File): Promise<{ bytes: Uint8Ar
   const isJpg = file.type === 'image/jpeg' || /\.jpe?g$/i.test(file.name);
 
   let embedded;
-  if (isPng) {
-    embedded = await pdf.embedPng(await file.arrayBuffer());
-  } else if (isJpg) {
-    embedded = await pdf.embedJpg(await file.arrayBuffer());
-  } else {
+  try {
+    if (isPng) {
+      embedded = await pdf.embedPng(await file.arrayBuffer());
+    } else if (isJpg) {
+      embedded = await pdf.embedJpg(await file.arrayBuffer());
+    } else {
+      embedded = await pdf.embedJpg(preview);
+    }
+  } catch {
     embedded = await pdf.embedJpg(preview);
   }
 
