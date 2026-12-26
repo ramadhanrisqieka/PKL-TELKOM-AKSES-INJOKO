@@ -21,6 +21,7 @@ import {
 import { clearSharedProject } from '../utils/projectStore';
 import { clearBundle } from '../utils/pdfBundle';
 import { showToast } from '../utils/uiFeedback';
+import NewProjectModal from '../components/NewProjectModal';
 
 const quickActions = [
   {
@@ -63,6 +64,7 @@ const Welcome: React.FC = () => {
   const [localDrafts, setLocalDrafts] = useState<BuilderDraftSummary[]>([]);
   const [loadingProjects, setLoadingProjects] = useState(true);
   const [busyId, setBusyId] = useState<number | null>(null);
+  const [showCreateModal, setShowCreateModal] = useState(false);
 
   const loadAll = useCallback(async () => {
     setLoadingProjects(true);
@@ -92,14 +94,17 @@ const Welcome: React.FC = () => {
     return () => window.removeEventListener('verita-server-projects-changed', onSync);
   }, [loadAll]);
 
-  const handleCreateServerProject = async () => {
-    const nama = window.prompt('Masukkan nama proyek baru di server:');
-    if (!nama || !nama.trim()) return;
+  const handleCreateServerProject = () => {
+    setShowCreateModal(true);
+  };
+
+  const submitCreateServerProject = async (namaLop: string) => {
     setBusyId(-1);
     try {
-      const created = await createProject({ proyek: nama.trim() });
+      const created = await createProject({ proyek: namaLop, lokasi: namaLop });
       await pullProjectFromServer('lact', created.id);
       window.dispatchEvent(new Event('verita-server-projects-changed'));
+      setShowCreateModal(false);
       showToast('Proyek "' + created.proyek + '" berhasil dibuat.', 'success');
       navigate('/lact?mode=cover');
     } catch (err) {
@@ -383,6 +388,13 @@ const Welcome: React.FC = () => {
           ))}
         </div>
       </div>
+
+      <NewProjectModal
+        open={showCreateModal}
+        busy={busyId === -1}
+        onClose={() => setShowCreateModal(false)}
+        onSubmit={submitCreateServerProject}
+      />
     </>
   );
 };

@@ -23,6 +23,7 @@ import {
   subscribeAutoSync,
 } from '../utils/serverSync';
 import { showToast } from '../utils/uiFeedback';
+import NewProjectModal from './NewProjectModal';
 
 function describeCurrentActivity(pathname: string, search: string): string {
   if (pathname === '/welcome' || pathname === '/') return 'Halaman Utama';
@@ -82,6 +83,7 @@ export default function ServerProjectBar() {
   const [logs, setLogs] = useState<ProjectLog[]>([]);
   const [showLogs, setShowLogs] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [showCreateModal, setShowCreateModal] = useState(false);
   const syncStatus = useSyncExternalStore(subscribeAutoSync, getAutoSyncStatus);
 
   useEffect(() => {
@@ -213,15 +215,18 @@ export default function ServerProjectBar() {
     }
   }
 
-  async function handleCreateProject() {
-    const nama = window.prompt('Masukkan nama proyek baru di server:');
-    if (!nama || !nama.trim()) return;
+  function handleCreateProject() {
+    setShowCreateModal(true);
+  }
+
+  async function submitCreateProject(namaLop: string) {
     setBusy(true);
     try {
-      const created = await createProject({ proyek: nama.trim() });
+      const created = await createProject({ proyek: namaLop, lokasi: namaLop });
       const loaded = await pullProjectFromServer(builder, created.id);
       setMeta(loaded);
       await refreshList();
+      setShowCreateModal(false);
       showToast('Proyek baru dibuat di server', 'success');
       window.location.reload();
     } catch (err) {
@@ -431,6 +436,12 @@ export default function ServerProjectBar() {
           })}
         </div>
       )}
+      <NewProjectModal
+        open={showCreateModal}
+        busy={busy}
+        onClose={() => setShowCreateModal(false)}
+        onSubmit={submitCreateProject}
+      />
     </div>
   );
 }

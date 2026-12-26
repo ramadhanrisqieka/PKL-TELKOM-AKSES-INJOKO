@@ -452,3 +452,26 @@
   border-color: rgba(255, 255, 255, 0.1) !important;
   color: #d4d4d8 !important;
 }
+
+[data-theme="dark"] .verita-modal-card {
+  background: var(--ln-card);
+  color: var(--ln-text);
+  border-color: var(--ln-border-strong);
+  box-shadow: var(--ta-shadow);
+}
+
+[data-theme="dark"] .verita-modal-desc {
+  color: var(--ln-muted);
+}
+
+[data-theme="dark"] .verita-modal-input {
+  background: var(--ln-input);
+  color: var(--ln-text);
+  border-color: var(--ln-border-strong);
+}
+
+[data-theme="dark"] .verita-modal-cancel {
+  background: var(--ln-card-hover);
+  color: var(--ln-text);
+  border-color: var(--ln-border-strong);
+}
