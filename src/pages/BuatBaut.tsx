@@ -105,6 +105,7 @@ export default function BuatBaut() {
         activeMenu="baut-builder"
         sectionLabel="BA ABD"
         fileTag="BA_ABD"
+        allowImages
       />
     );
   }
