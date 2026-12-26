@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import MainLayout from './MainLayout';
 import PdfImportPage from './PdfImportPage';
 import { buildPdfFileName } from './ExportOptions';
-import { isPdfFile, renderPdfToImages } from '../utils/pdfImport';
+import { imageFileToSinglePdf, isImageFile, isPdfFile, renderPdfToImages } from '../utils/pdfImport';
 import {
   exportRawPdfPages,
   registerRawPdfPage,
@@ -28,6 +28,8 @@ interface PdfImportFormProps {
   fileTag: string;
   /** Slot opsional di atas form (mis. pengalih mode BA Tambah Kurang) */
   topSlot?: ReactNode;
+  /** Izinkan impor gambar (JPG/PNG) selain PDF (mis. untuk NDE & ABD) */
+  allowImages?: boolean;
 }
 
 /** Satu halaman dari PDF yang diimpor: preview untuk layar, bytes+pageIndex untuk ekspor asli. */
@@ -48,7 +50,7 @@ let idCounter = 0;
 const newId = () => `rawpdf-${Date.now()}-${idCounter++}`;
 const byName = (a: File, b: File) =>
   a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
-const stripExt = (name: string) => name.replace(/\.pdf$/i, '');
+const stripExt = (name: string) => name.replace(/\.(pdf|png|jpe?g|webp)$/i, '');
 
 export default function PdfImportForm({
   docTitle,
@@ -57,6 +59,7 @@ export default function PdfImportForm({
   sectionLabel,
   fileTag,
   topSlot,
+  allowImages = false,
 }: PdfImportFormProps) {
   const [project] = useSharedProject();
 
@@ -89,39 +92,59 @@ export default function PdfImportForm({
   const handleImport = async (fileList: File[]) => {
     if (loading) return;
 
-    const pdfs = fileList.filter(isPdfFile).sort(byName);
-    const notPdf = fileList.filter((f) => !isPdfFile(f));
-    if (pdfs.length === 0) {
-      showToast(`Pilih file PDF ${sectionLabel}. Format lain tidak bisa diimpor di sini.`, 'error');
+    const isAllowed = (f: File) => isPdfFile(f) || (allowImages && isImageFile(f));
+    const files = fileList.filter(isAllowed).sort(byName);
+    const unsupported = fileList.filter((f) => !isAllowed(f));
+    if (files.length === 0) {
+      showToast(
+        allowImages
+          ? `Pilih file PDF atau gambar (JPG/PNG) ${sectionLabel}. Format lain tidak bisa diimpor di sini.`
+          : `Pilih file PDF ${sectionLabel}. Format lain tidak bisa diimpor di sini.`,
+        'error'
+      );
       return;
     }
 
     const added: ImportedPage[] = [];
-    const problems: string[] = notPdf.map((f) => `${f.name}: bukan file PDF`);
+    const problems: string[] = unsupported.map((f) =>
+      `${f.name}: bukan file ${allowImages ? 'PDF/gambar' : 'PDF'}`
+    );
 
-    for (const file of pdfs) {
+    for (const file of files) {
       try {
-        setLoading(`Membaca ${file.name}...`);
-        const rawBytes = new Uint8Array(await file.arrayBuffer());
-        const pages = await renderPdfToImages(
-          file,
-          (done, total) => setLoading(`${file.name}: halaman ${done} dari ${total}...`),
-          RENDER_OPTIONS
-        );
-        pages.forEach((preview, i) => {
-          const id = newId();
+        if (isPdfFile(file)) {
+          setLoading(`Membaca ${file.name}...`);
+          const rawBytes = new Uint8Array(await file.arrayBuffer());
+          const pages = await renderPdfToImages(
+            file,
+            (done, total) => setLoading(`${file.name}: halaman ${done} dari ${total}...`),
+            RENDER_OPTIONS
+          );
+          pages.forEach((preview, i) => {
+            added.push({
+              id: newId(),
+              name: pages.length > 1 ? `${file.name} — hal ${i + 1}` : file.name,
+              source: stripExt(file.name),
+              preview,
+              bytes: rawBytes,
+              pageIndex: i,
+            });
+          });
+        } else {
+          setLoading(`Memproses gambar ${file.name}...`);
+          const { bytes, preview } = await imageFileToSinglePdf(file);
           added.push({
-            id,
-            name: pages.length > 1 ? `${file.name} — hal ${i + 1}` : file.name,
+            id: newId(),
+            name: file.name,
             source: stripExt(file.name),
             preview,
-            bytes: rawBytes,
-            pageIndex: i,
+            bytes,
+            pageIndex: 0,
           });
-        });
+        }
       } catch (err) {
         console.error(err);
-        problems.push(`${file.name}: tidak bisa dibuka (file rusak, diberi password, atau bukan PDF yang valid)`);
+        problems.push(`${file.name}: tidak bisa dibuka (file rusak, diberi password, atau format tidak valid)`);
       }
     }
     setLoading(null);
@@ -242,7 +265,7 @@ export default function PdfImportForm({
       <div className="evidence-form">
         {topSlot}
         <div className="evidence-heading-field">
-          <label htmlFor={inputId}>Impor PDF {sectionLabel}</label>
+          <label htmlFor={inputId}>Impor {allowImages ? 'PDF / Gambar' : 'PDF'} {sectionLabel}</label>
           <label
             htmlFor={inputId}
             className={`pdfimp-upload-box${isDragging ? ' dragging' : ''}${loading ? ' busy' : ''}`}
@@ -259,7 +282,7 @@ export default function PdfImportForm({
           >
             <span className="evidence-upload-icon">⬆</span>
             <span className="evidence-upload-text">
-              {loading ?? `Klik untuk pilih file PDF ${sectionLabel}, atau seret dan lepas ke sini`}
+              {loading ?? `Klik untuk pilih file ${allowImages ? 'PDF atau gambar (JPG/PNG)' : 'PDF'} ${sectionLabel}, atau seret dan lepas ke sini`}
             </span>
             <span className="pdfimp-upload-hint">
               Setiap halaman PDF disalin apa adanya dari file asli (ukuran A3/A4, orientasi landscape/portrait,
@@ -269,7 +292,7 @@ export default function PdfImportForm({
           <input
             id={inputId}
             type="file"
-            accept=".pdf,application/pdf"
+            accept={allowImages ? '.pdf,application/pdf,image/*' : '.pdf,application/pdf'}
             multiple
             className="evidence-upload-input"
             onChange={(e) => {

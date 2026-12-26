@@ -132,6 +132,7 @@ export default function Lact() {
         activeMenu="lact-builder"
         sectionLabel="ABD"
         fileTag="ABD"
+        allowImages
       />
     );
   }

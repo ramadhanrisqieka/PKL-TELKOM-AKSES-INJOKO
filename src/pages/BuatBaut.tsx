@@ -28,6 +28,7 @@ export default function BuatBaut() {
         activeMenu="baut-builder"
         sectionLabel="NDE"
         fileTag="NDE"
+        allowImages
       />
     );
   }
@@ -90,6 +91,7 @@ export default function BuatBaut() {
         activeMenu="baut-builder"
         sectionLabel="ABD"
         fileTag="ABD"
+        allowImages
       />
     );
   }

@@ -6,6 +6,8 @@
  */
 import * as pdfjsLib from 'pdfjs-dist';
 import PdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?worker';
+import { PDFDocument } from 'pdf-lib';
+import { compressImage } from './imageCompress';
 
 /** Ketajaman render: 1 = 72 dpi. 2.5 cukup tajam untuk tulisan kecil di laporan. */
 const RENDER_SCALE = 2.5;
@@ -23,6 +25,7 @@ const EDGE_MAX_THICK = 20 * RENDER_SCALE; // blok setipis ini (kira-kira 1-2 bar
 const EDGE_MIN_GAP = 48 * RENDER_SCALE; // asal terpisah sejauh ini dari isi utama
 
 export const isPdfFile = (f: File) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
+export const isImageFile = (f: File) => f.type.startsWith('image/') || /\.(png|jpe?g|webp)$/i.test(f.name);
 export const isSorFile = (f: File) => /\.sor$/i.test(f.name);
 
 /**
@@ -155,4 +158,25 @@ export async function renderPdfToImages(
     port.terminate();
   }
   return images;
+}
+
+/** Mengubah 1 file gambar (JPG/PNG/WEBP) jadi 1 halaman PDF mentah + preview ringan. */
+export async function imageFileToSinglePdf(file: File): Promise<{ bytes: Uint8Array; preview: string }> {
+  const preview = await compressImage(file);
+  const pdf = await PDFDocument.create();
+  const isPng = file.type === 'image/png' || /\.png$/i.test(file.name);
+  const isJpg = file.type === 'image/jpeg' || /\.jpe?g$/i.test(file.name);
+
+  let embedded;
+  if (isPng) {
+    embedded = await pdf.embedPng(await file.arrayBuffer());
+  } else if (isJpg) {
+    embedded = await pdf.embedJpg(await file.arrayBuffer());
+  } else {
+    embedded = await pdf.embedJpg(preview);
+  }
+
+  const page = pdf.addPage([embedded.width, embedded.height]);
+  page.drawImage(embedded, { x: 0, y: 0, width: embedded.width, height: embedded.height });
+  return { bytes: await pdf.save(), preview };
 }
